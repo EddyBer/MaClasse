@@ -286,6 +286,14 @@ dialog.wide{width:min(1200px,calc(100vw - 24px));height:min(880px,calc(100vh - 2
 .pchip .chip-open{white-space:normal;max-width:none;flex:1;min-width:0;overflow-wrap:anywhere}
 .pchip .gm.sm{min-width:26px}
 .pchip{flex-wrap:wrap}
+.g-block{border:1px solid var(--line);border-radius:14px;padding:14px 16px 2px;margin:0 0 18px;background:var(--sheet)}
+.g-block h2{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.g-list{max-height:min(50vh,360px);overflow:auto}
+.g-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:10px;background:transparent;font:inherit;color:inherit;cursor:pointer}
+.g-item:hover{background:var(--hover)}
+.g-item strong{flex:1;min-width:0;overflow-wrap:anywhere}
+.g-item small{color:var(--ink-2);white-space:nowrap}
+.g-new{display:flex;gap:8px}.g-new input{flex:1;min-width:0}
 .pchip-enc{order:5;flex-basis:100%;text-align:left;padding-left:34px!important;margin-top:-3px;border:0;background:transparent;font:inherit;font-size:11px;color:var(--ink-2);padding:2px 4px;border-radius:6px;cursor:pointer;white-space:nowrap}
 .pchip-enc:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .pchip-enc[data-k=atsem]{color:#B5695A;font-weight:600}.pchip-enc[data-k=enseignante]{color:#4F6AA3;font-weight:600}.pchip-enc[data-k=autonomie]{color:#4E8A66;font-weight:600}
@@ -637,7 +645,7 @@ table.prg{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixe
     <a class="tab" data-route="documentation" href="#documentation">Documentation</a>
     <a class="tab" data-route="etiquettes" href="#etiquettes">Élèves et étiquettes</a>
     <a class="tab" data-route="reglages" href="#reglages">Réglages et sauvegarde</a>
-    <div class="rail-foot"><button class="theme-btn disk-badge" id="disk-badge" type="button" hidden></button><button class="theme-btn" id="theme-btn" type="button"></button><p>Vos données restent sur cet ordinateur, dans ce navigateur.</p></div>
+    <div class="rail-foot"><button class="theme-btn disk-badge" id="disk-badge" type="button" hidden></button><button class="theme-btn" id="theme-btn" type="button"></button><p id="rail-note">Vos données restent sur cet ordinateur, dans ce navigateur.</p></div>
   </nav>
   <main class="sheet" id="main"><p class="muted">Ouverture de la classe…</p></main>
 </div>
@@ -2680,12 +2688,15 @@ async function init() {
   if (!savedSettings || !Array.isArray(savedSettings.annees) || !savedSettings.annees.length) await DB.put('meta', S.settings);
   await loadAll();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  Graph.load();
+  let gRes = null; try { gRes = await Graph.handleRedirect(); } catch (e) { console.error(e); }
   await Disk.load();
   applyBrand();
   applyTheme();
   updateDiskBadge();
   route();
-  if (Disk.state === 'granted') setTimeout(() => dataSync(), 800);
+  if (gRes) graphAfterRedirect(gRes);
+  else if (Disk.state === 'granted') setTimeout(() => dataSync(), 800);
 }
 
 
@@ -3857,10 +3868,11 @@ async function diskWriteBackup(name, blob) {
   try { await Disk.write('Sauvegardes/' + name, blob); return true; } catch (e) { console.error(e); return false; }
 }
 function updateDiskBadge() {
+  const rn = $('#rail-note'); if (rn) rn.textContent = Disk.isGraph() ? `Vos données sont enregistrées dans votre OneDrive, dossier « ${Disk.meta.nom} ».` : Disk.meta.handle ? `Vos données sont enregistrées dans le dossier « ${Disk.meta.nom} ».` : 'Vos données restent sur cet ordinateur, dans ce navigateur.';
   const b = $('#disk-badge'); if (!b) return;
   const need = Disk.meta.handle && (Disk.state === 'prompt' || Disk.meta.erreur);
   b.hidden = !need;
-  if (need) b.innerHTML = `${I.network}<span>${Disk.state === 'prompt' ? 'Reconnecter le dossier' : 'Dossier : réessayer'}</span>`;
+  if (need) b.innerHTML = `${Disk.isGraph() ? I.cloud : I.network}<span>${Disk.state === 'prompt' ? (Disk.isGraph() ? 'Reconnecter OneDrive' : 'Reconnecter le dossier') : (Disk.isGraph() ? 'OneDrive : réessayer' : 'Dossier : réessayer')}</span>`;
 }
 $('#disk-badge').addEventListener('click', async () => {
   const ok = Disk.state === 'granted' || (await Disk.reconnect());
@@ -3871,17 +3883,19 @@ $('#disk-badge').addEventListener('click', async () => {
 function diskSectionHTML() {
   const m = Disk.meta;
   let state;
-  if (!Disk.supported) state = '<p class="warn">Ce navigateur ne sait pas écrire dans un dossier. Ouvrez l’application avec Google Chrome ou Microsoft Edge sur ordinateur pour utiliser cette fonction.</p>';
+  const G = Disk.isGraph(); const local = Disk.supported && !G;
+  if (G) state = '';
+  else if (!Disk.supported) state = Graph.available() ? '<p class="muted">Sur cet appareil, utilisez « OneDrive en direct » ci-dessus.</p>' : '<p class="warn">Ce navigateur ne sait pas écrire dans un dossier. Ouvrez l’application avec Google Chrome ou Microsoft Edge sur ordinateur pour utiliser cette fonction.</p>';
   else if (!m.handle) state = '<p class="muted">Aucun dossier choisi : les fichiers sont conservés uniquement dans l’application.</p>';
   else if (Disk.state === 'granted') { const last = Math.max(m.lastSync || 0, m.dataSync || 0); state = `<p class="disk-ok">${I.network} Connecté au dossier <strong>${esc(m.nom)}</strong>.${last ? ` Dernier enregistrement : ${esc(new Date(last).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}.` : ''}</p><p class="muted" id="disk-pending"></p>`; }
   else state = `<p class="warn">Dossier <strong>${esc(m.nom)}</strong> choisi, mais le navigateur demande votre accord à chaque nouvelle ouverture de l’application. Cliquez sur « Reconnecter ». Les fichiers déposés entre-temps seront écrits à ce moment-là.</p><p class="muted" id="disk-pending"></p>`;
-  return `<div class="od-callout">${I.cloud}<div><strong>OneDrive (compte Outlook)</strong><p class="muted small">${m.handle ? `Connecté au dossier « ${esc(m.nom)} ». Revoir la configuration ou vérifier la connexion.` : 'Un assistant pas à pas pour enregistrer tout votre travail dans OneDrive.'}</p></div><a class="btn ${m.handle ? '' : 'primary'}" href="#onedrive">${m.handle ? 'Vérifier OneDrive' : 'Configurer OneDrive'}</a></div>
-    <h2>Dossier de stockage des fichiers</h2>
+  return `${graphBlockHTML()}${G || Graph.available() ? '' : `<div class="od-callout">${I.cloud}<div><strong>OneDrive (compte Outlook)</strong><p class="muted small">${m.handle ? `Connecté au dossier « ${esc(m.nom)} ». Revoir la configuration ou vérifier la connexion.` : 'Un assistant pas à pas pour enregistrer tout votre travail dans OneDrive.'}</p></div><a class="btn ${m.handle ? '' : 'primary'}" href="#onedrive">${m.handle ? 'Vérifier OneDrive' : 'Configurer OneDrive'}</a></div>`}
+    <h2>${G ? 'Contenu du dossier OneDrive' : Graph.available() ? 'Ou : un dossier de l’ordinateur' : 'Dossier de stockage des fichiers'}</h2>
     <p>Tout le contenu de l’application est enregistré en continu dans ce dossier : cahiers journaux, séquences, planifications, ateliers, documentation, planches d’étiquettes, élèves et réglages, ainsi que les fichiers déposés, rangés automatiquement. Choisissez de préférence un dossier synchronisé avec un cloud (OneDrive, Nuage…) ou un dossier réseau de l’école.</p>
     <p>Sur un autre ordinateur, ou si les données du navigateur sont effacées, choisissez simplement le même dossier : tout est récupéré. Deux ordinateurs reliés au même dossier, à l’école et à la maison, se transmettent leurs modifications ; pour chaque élément, la version la plus récente l’emporte.</p>
     ${state}
     ${m.erreur && m.handle ? `<p class="warn">Dernière erreur : ${esc(m.erreur)}.</p>` : ''}
-    ${Disk.supported ? `<div class="actions" style="margin:12px 0">
+    ${local || G ? `${local ? `<div class="actions" style="margin:12px 0">
       ${!m.handle ? `<button class="btn primary" data-act="disk-choose">${I.folder} Choisir le dossier…</button>`
         : `${Disk.state !== 'granted' ? '<button class="btn primary" data-act="disk-reconnect">Reconnecter</button>' : '<button class="btn" data-act="disk-sync">Tout réécrire maintenant</button>'}
            <button class="btn" data-act="disk-choose">Choisir un autre dossier…</button>
@@ -3889,7 +3903,7 @@ function diskSectionHTML() {
     </div>
     <div class="form-grid">
       <label class="field"><span>Chemin réseau, pour mémoire</span><input data-disk="chemin" value="${esc(m.chemin || '')}" placeholder="\\\\serveur-ecole\\classes\\Ma classe"></label>
-    </div>
+    </div>` : `<div class="actions" style="margin:12px 0"><button class="btn" data-act="disk-sync">Tout réécrire maintenant</button></div>`}
     <label class="check" style="margin-top:10px"><input type="checkbox" data-diskopt="lisibles" ${m.lisibles !== false ? 'checked' : ''}> Ajouter une copie lisible de chaque cahier journal, séquence, planification (Word) et planche d’étiquettes (page à imprimer)</label>
     <label class="check" style="margin-top:6px"><input type="checkbox" data-diskopt="sauvegardes" ${m.sauvegardes ? 'checked' : ''}> Enregistrer aussi les sauvegardes .zip dans ce dossier</label>
     <details class="disk-help">
@@ -3927,7 +3941,7 @@ async function diskClick(b) {
     case 'disk-forget':
       if (confirm(`Ne plus copier les fichiers dans « ${Disk.meta.nom} » ? Les fichiers déjà copiés restent dans le dossier.`)) { await Disk.forget(); await refreshDiskSection(); toast('Le dossier de stockage n’est plus utilisé.'); }
       break;
-    default: return false;
+    default: return graphClick(b);
   }
   return true;
 }
@@ -3987,6 +4001,222 @@ Disk.readFile = async function (path) {
 };
 async function readJSON(path) { try { return JSON.parse(await (await Disk.readFile(path)).text()); } catch (e) { return null; } }
 async function removeQuiet(path) { try { await Disk.remove(path); } catch (e) { /* déjà absent */ } }
+/* =====================================================================
+   OneDrive en direct (Microsoft Graph) : connexion « Se connecter avec Microsoft »,
+   utilisable sur ordinateur comme sur iPad. Même rangement que le dossier local.
+   ===================================================================== */
+const GRAPH = {
+  clientId: 'b6ffa5cf-bb51-4bc5-a5be-52c18eb373eb',
+  auth: 'https://login.microsoftonline.com/consumers/oauth2/v2.0',
+  api: 'https://graph.microsoft.com/v1.0',
+  scope: 'openid profile offline_access User.Read Files.ReadWrite',
+};
+const Graph = {
+  KEY: 'mc-graph', tok: null, _ref: null,
+  redirect() { return location.origin + location.pathname.replace(/index\.html?$/i, ''); },
+  available() { return location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname); },
+  load() { try { this.tok = JSON.parse(localStorage.getItem(this.KEY) || 'null'); } catch (e) { this.tok = null; } return this.tok; },
+  save() { try { if (this.tok) localStorage.setItem(this.KEY, JSON.stringify(this.tok)); else localStorage.removeItem(this.KEY); } catch (e) { /* stockage indisponible */ } },
+  signedIn() { if (!this.tok) this.load(); return !!(this.tok && this.tok.refresh); },
+  account() { if (!this.tok) this.load(); return (this.tok && this.tok.compte) || ''; },
+  b64u(buf) { let s = ''; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
+  rnd(n = 32) { return this.b64u(crypto.getRandomValues(new Uint8Array(n))); },
+  err(name, msg) { const e = new Error(msg); e.name = name; return e; },
+  /* Départ vers la page de connexion Microsoft ; retour sur la même page */
+  async login({ then = '', prompt = '' } = {}) {
+    try { await flushSaves(); } catch (e) { /* rien à enregistrer */ }
+    const verifier = this.rnd(48); const state = this.rnd(16);
+    const challenge = this.b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    const pend = JSON.stringify({ verifier, state, hash: location.hash, then });
+    try { sessionStorage.setItem(this.KEY + '-pkce', pend); } catch (e) { /* */ }
+    try { localStorage.setItem(this.KEY + '-pkce', pend); } catch (e) { /* */ }
+    const q = new URLSearchParams({ client_id: GRAPH.clientId, response_type: 'code', redirect_uri: this.redirect(), scope: GRAPH.scope, code_challenge: challenge, code_challenge_method: 'S256', state, response_mode: 'query' });
+    if (prompt) q.set('prompt', prompt);
+    if (this.account() && !prompt) q.set('login_hint', this.account());
+    location.assign(`${GRAPH.auth}/authorize?${q}`);
+  },
+  /* Au chargement : retour de la page de connexion (?code=…) */
+  async handleRedirect() {
+    const p = new URLSearchParams(location.search);
+    if (!p.has('code') && !p.has('error')) return null;
+    let pend = null;
+    try { pend = JSON.parse(sessionStorage.getItem(this.KEY + '-pkce') || localStorage.getItem(this.KEY + '-pkce') || 'null'); } catch (e) { pend = null; }
+    try { sessionStorage.removeItem(this.KEY + '-pkce'); localStorage.removeItem(this.KEY + '-pkce'); } catch (e) { /* */ }
+    const clean = () => history.replaceState(null, '', this.redirect() + ((pend && pend.hash) || ''));
+    const then = (pend && pend.then) || '';
+    if (p.has('error')) { clean(); return { error: p.get('error') === 'access_denied' ? 'Connexion annulée.' : (p.get('error_description') || p.get('error')).split(/\r?\n/)[0], then }; }
+    if (!pend || pend.state !== p.get('state')) { clean(); return { error: 'Réponse de connexion inattendue : réessayez.', then }; }
+    try { await this.tokenRequest({ grant_type: 'authorization_code', code: p.get('code'), code_verifier: pend.verifier, redirect_uri: this.redirect() }); }
+    catch (e) { clean(); return { error: e.message, then }; }
+    clean();
+    try { const me = await this.api('GET', '/me?$select=displayName,userPrincipalName,mail'); this.tok.compte = me.mail || me.userPrincipalName || ''; this.tok.nom = me.displayName || ''; this.save(); }
+    catch (e) { /* le nom du compte n'est qu'informatif */ }
+    return { ok: true, then };
+  },
+  async tokenRequest(params) {
+    const r = await fetch(`${GRAPH.auth}/token`, { method: 'POST', body: new URLSearchParams({ client_id: GRAPH.clientId, scope: GRAPH.scope, ...params }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw this.err(['invalid_grant', 'interaction_required', 'login_required'].includes(j.error) ? 'NotAllowedError' : 'Error', String(j.error_description || 'Connexion Microsoft refusée').split(/\r?\n/)[0]);
+    this.tok = { ...(this.tok || {}), access: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, refresh: j.refresh_token || (this.tok && this.tok.refresh) || null };
+    this.save();
+  },
+  async token() {
+    if (!this.tok) this.load();
+    if (this.tok && this.tok.access && this.tok.exp - 120000 > Date.now()) return this.tok.access;
+    if (!this.tok || !this.tok.refresh) throw this.err('NotAllowedError', 'Connexion Microsoft nécessaire');
+    if (!this._ref) this._ref = this.tokenRequest({ grant_type: 'refresh_token', refresh_token: this.tok.refresh }).finally(() => { this._ref = null; });
+    try { await this._ref; }
+    catch (e) { if (e.name === 'NotAllowedError') { this.tok.refresh = null; this.tok.access = null; this.save(); } throw e; }
+    return this.tok.access;
+  },
+  logout() { this.tok = null; this.save(); },
+  async api(method, path, body, { raw = false, type = '' } = {}) {
+    for (let attempt = 0; ; attempt++) {
+      const t = await this.token();
+      const headers = { Authorization: 'Bearer ' + t }; if (type) headers['Content-Type'] = type;
+      const r = await fetch(path.startsWith('http') ? path : GRAPH.api + path, { method, headers, body, cache: 'no-store' });
+      if (r.status === 401 && attempt === 0) { this.tok.exp = 0; continue; }
+      if ((r.status === 429 || r.status >= 500) && attempt < 4) { const s = +r.headers.get('Retry-After') || 2 ** attempt; await new Promise((res) => setTimeout(res, Math.min(s, 30) * 1000)); continue; }
+      if (r.status === 404) throw this.err('NotFoundError', 'Introuvable dans OneDrive');
+      if (r.status === 401 || r.status === 403) throw this.err('NotAllowedError', 'Accès OneDrive refusé');
+      if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) { /* */ } throw this.err('Error', m || 'OneDrive : erreur ' + r.status); }
+      if (raw) return r;
+      return r.status === 204 ? null : r.json().catch(() => null);
+    }
+  },
+  /* Chemin d'un élément : relatif au dossier choisi (base) ou à la racine du OneDrive */
+  p(rel, base = Disk.meta.handle && Disk.meta.handle.path) {
+    const parts = [...String(base || '').split('/'), ...String(rel || '').split('/')].filter(Boolean);
+    return parts.length ? '/me/drive/root:/' + parts.map(encodeURIComponent).join('/') : '/me/drive/root';
+  },
+  children(path) { return this.p(path, '') + (path ? ':/children' : '/children'); },
+  async write(rel, blob) { await this.api('PUT', this.p(rel) + ':/content', blob, { type: blob.type || 'application/octet-stream' }); },
+  async readFile(rel) {
+    const it = await this.api('GET', this.p(rel));
+    if (!it || !it.file) throw this.err('NotFoundError', 'Pas un fichier');
+    const url = it['@microsoft.graph.downloadUrl'];
+    const r = url ? await fetch(url, { cache: 'no-store' }) : await this.api('GET', this.p(rel) + ':/content', undefined, { raw: true });
+    if (!r.ok) throw this.err('Error', 'Lecture OneDrive impossible');
+    return new File([await r.blob()], it.name, { type: (it.file && it.file.mimeType) || '', lastModified: Date.parse(it.lastModifiedDateTime) || Date.now() });
+  },
+  async remove(rel) {
+    try { await this.api('DELETE', this.p(rel)); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    /* dossiers devenus vides : retirés un par un, jamais un dossier qui contient encore quelque chose */
+    const parts = rel.split('/'); parts.pop();
+    while (parts.length) {
+      try {
+        const it = await this.api('GET', this.p(parts.join('/')) + '?$select=name,folder');
+        if (!it.folder || it.folder.childCount !== 0) break;
+        await this.api('DELETE', this.p(parts.join('/'))); parts.pop();
+      } catch (e) { break; }
+    }
+  },
+  async folders(path) {
+    const out = []; let url = this.children(path) + '?$select=name,folder&$top=200';
+    while (url) { const j = await this.api('GET', url); for (const it of j.value || []) if (it.folder) out.push({ name: it.name, n: it.folder.childCount || 0 }); url = j['@odata.nextLink'] || ''; }
+    return out.sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+  },
+  async mkdir(path, name) { await this.api('POST', this.children(path), JSON.stringify({ name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }), { type: 'application/json' }); },
+};
+/* Le dossier de stockage peut être un dossier de l'ordinateur ou un dossier OneDrive en direct */
+Disk.isGraph = function () { return !!(this.meta.handle && this.meta.handle.graph); };
+for (const k of ['write', 'remove', 'readFile']) { const local = Disk[k]; Disk[k] = function (...a) { return this.isGraph() ? Graph[k](...a) : local.apply(this, a); }; }
+{
+  const check = Disk.check, reconnect = Disk.reconnect;
+  Disk.check = async function () { if (this.isGraph()) { this.state = Graph.signedIn() ? 'granted' : 'prompt'; return this.state; } return check.call(this); };
+  Disk.reconnect = async function () {
+    if (!this.isGraph()) return reconnect.call(this);
+    try { await Graph.token(); this.state = 'granted'; updateDiskBadge(); return true; }
+    catch (e) { if (e.name === 'NotAllowedError') { await Graph.login({ then: 'sync' }); } this.state = 'prompt'; updateDiskBadge(); return false; }
+  };
+}
+/* Bloc « OneDrive en direct » des réglages */
+function graphBlockHTML() {
+  if (!Graph.available()) return '';
+  const on = Disk.isGraph(); const signed = Graph.signedIn(); const acc = Graph.account();
+  let body, acts;
+  if (on && signed) {
+    const last = Math.max(Disk.meta.lastSync || 0, Disk.meta.dataSync || 0);
+    body = `<p class="disk-ok">${I.cloud}<span>Enregistrement en direct dans OneDrive${acc ? ` (${esc(acc)})` : ''}, dossier <strong>${esc(Disk.meta.handle.path)}</strong>.${last ? ` Dernier enregistrement : ${esc(new Date(last).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}.` : ''}</span></p><p class="muted" id="disk-pending"></p>`;
+    acts = `<button class="btn" data-act="g-pick">Changer de dossier</button><button class="btn quiet" data-act="g-logout">Se déconnecter</button>`;
+  } else if (on) {
+    body = `<p class="warn">La connexion à OneDrive a expiré. Reconnectez-vous : vos modifications faites entre-temps seront envoyées à ce moment-là.</p>`;
+    acts = `<button class="btn primary" data-act="g-login">Se reconnecter avec Microsoft</button><button class="btn quiet" data-act="g-logout">Se déconnecter</button>`;
+  } else if (signed) {
+    body = `<p>Connectée${acc ? ` avec <strong>${esc(acc)}</strong>` : ''}. Choisissez maintenant le dossier de la classe dans votre OneDrive : prenez le même que celui de l’ordinateur pour retrouver tout votre travail.</p>`;
+    acts = `<button class="btn primary" data-act="g-pick">${I.folder} Choisir le dossier OneDrive</button><button class="btn quiet" data-act="g-logout">Se déconnecter</button>`;
+  } else {
+    body = '<p>Recommandé : l’application enregistre directement dans votre OneDrive par Internet, sans logiciel à installer. Fonctionne sur ordinateur et sur iPad, avec les mêmes données.</p>';
+    acts = `<button class="btn primary" data-act="g-login">Se connecter avec Microsoft</button>`;
+  }
+  return `<section class="g-block"><h2>${I.cloud} OneDrive en direct</h2>${body}<div class="actions" style="margin:10px 0 18px">${acts}</div></section>`;
+}
+async function graphClick(b) {
+  switch (b.dataset.act) {
+    case 'g-login': await Graph.login({ then: Disk.isGraph() ? 'sync' : 'pick', prompt: Graph.signedIn() || Disk.isGraph() ? '' : 'select_account' }); return true;
+    case 'g-pick': graphPicker(); return true;
+    case 'g-logout':
+      if (!confirm('Se déconnecter de OneDrive ? Les données restent dans votre OneDrive et dans cet appareil ; elles ne seront plus envoyées tant que vous ne vous reconnectez pas.')) return true;
+      if (Disk.isGraph()) { await Disk.forget(); }
+      Graph.logout(); await refreshDiskSection(); updateDiskBadge(); if (currentRoute()[0] === 'onedrive') routes.onedrive(); toast('Déconnectée de OneDrive.');
+      return true;
+  }
+  return false;
+}
+/* Choix du dossier dans OneDrive */
+function graphPicker() {
+  const st = { path: Disk.isGraph() ? Disk.meta.handle.path.split('/').filter(Boolean) : [], list: null, err: '', busy: false };
+  const suggest = !Disk.isGraph() && Disk.meta.handle ? Disk.meta.nom : 'Ma classe';
+  dlg.className = ''; dlg.style.width = 'min(520px, calc(100vw - 24px))';
+  const render = () => {
+    const crumbs = [`<button class="add-link" data-gp-up="0">OneDrive</button>`, ...st.path.map((n, i) => `<button class="add-link" data-gp-up="${i + 1}">${esc(n)}</button>`)].join(' › ');
+    const list = st.err ? `<p class="warn">${esc(st.err)}</p>` : !st.list ? '<p class="muted">Chargement…</p>'
+      : st.list.length ? st.list.map((f) => `<button class="g-item" data-gp-in="${esc(f.name)}">${I.folder}<strong>${esc(f.name)}</strong>${!st.path.length && f.name === suggest ? '<span class="tag">suggéré</span>' : ''}<small>${plural(f.n, 'élément', 'éléments')}</small></button>`).join('')
+      : '<p class="muted">Aucun sous-dossier.</p>';
+    dlg.innerHTML = `<div class="dlg-head"><h2>Dossier de la classe dans OneDrive</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
+    <div class="dlg-body stack"><p class="small">${crumbs}</p><div class="g-list">${list}</div>
+      <div class="g-new"><input id="gp-new" placeholder="Nouveau dossier ici" aria-label="Nom du nouveau dossier"><button class="btn" data-act="gp-mk">Créer</button></div></div>
+    <div class="dlg-foot"><span class="muted small">${st.path.length ? `Dossier choisi : ${esc(st.path.join(' / '))}` : 'Ouvrez un dossier, puis validez.'}</span><span class="spacer"></span><button class="btn primary" data-act="gp-ok" ${st.path.length && !st.busy ? '' : 'disabled'}>Utiliser ce dossier</button></div>`;
+  };
+  const load = async () => { st.list = null; st.err = ''; render(); try { st.list = await Graph.folders(st.path.join('/')); } catch (e) { st.err = e.name === 'NotAllowedError' ? 'La connexion a expiré : fermez cette fenêtre et reconnectez-vous.' : 'OneDrive ne répond pas : vérifiez la connexion Internet.'; } render(); };
+  dlg.showModal(); S.onDlgClose = null; dlg.oninput = dlg.onchange = null;
+  dlg.onkeydown = (e) => { if (e.key === 'Enter' && e.target.id === 'gp-new') { e.preventDefault(); $('[data-act=gp-mk]', dlg).click(); } };
+  dlg.onclick = async (e) => {
+    const inn = e.target.closest('[data-gp-in]'); if (inn) { st.path.push(inn.dataset.gpIn); load(); return; }
+    const up = e.target.closest('[data-gp-up]'); if (up) { st.path = st.path.slice(0, +up.dataset.gpUp); load(); return; }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'close') { dlg.close(); return; }
+    if (b.dataset.act === 'gp-mk') {
+      const name = cleanName($('#gp-new', dlg).value, 60); if (!$('#gp-new', dlg).value.trim()) return;
+      try { await Graph.mkdir(st.path.join('/'), name); st.path.push(name); load(); } catch (err) { toast('Ce dossier ne peut pas être créé (le nom existe peut-être déjà).'); }
+      return;
+    }
+    if (b.dataset.act === 'gp-ok') {
+      st.busy = true; render();
+      const path = st.path.join('/'); const name = st.path[st.path.length - 1];
+      /* même dossier que celui de l'ordinateur : les fichiers déjà copiés ne sont pas réécrits */
+      const same = Disk.isGraph() ? Disk.meta.handle.path === path : !!(Disk.meta.handle && Disk.meta.nom === name);
+      if (!same) await Disk.resetPaths();
+      Disk.meta.handle = { graph: true, path, name }; Disk.meta.nom = name; Disk.meta.erreur = '';
+      await Disk.saveMeta(); Disk.state = 'granted';
+      dlg.close(); toast(`Dossier OneDrive « ${name} » choisi.`);
+      await refreshDiskSection(); updateDiskBadge(); if (currentRoute()[0] === 'onedrive') routes.onedrive();
+      await dataAfterChoose(); if (Disk.meta.handle) await diskSync({ verbose: true });
+      await refreshDiskSection();
+    }
+  };
+  load();
+}
+/* Après le retour de la page de connexion Microsoft */
+async function graphAfterRedirect(res) {
+  if (!res) return;
+  if (res.error) { toast('Connexion Microsoft : ' + res.error); return; }
+  if (Disk.isGraph()) { Disk.state = 'granted'; updateDiskBadge(); await refreshDiskSection(); dataSync({ verbose: true }).then(() => diskSync({ verbose: false })); return; }
+  if (currentRoute()[0] !== 'reglages' && currentRoute()[0] !== 'onedrive') location.hash = '#reglages';
+  setTimeout(() => graphPicker(), 300);
+}
+/* Deux appareils sur le même OneDrive : relève régulière des changements */
+setInterval(() => { if (Disk.isGraph() && Disk.state === 'granted' && document.visibilityState === 'visible') dataSyncSoon(200); }, 90000);
 async function readIndex() { const i = await readJSON(`${DATA_DIR}/index.json`); return i && i.app === 'classe-maternelle' && i.items ? i : null; }
 const emptyIndex = () => ({ app: 'classe-maternelle', version: 1, modifie: 0, items: {}, suppressions: {}, fichiers: {} });
 let dataSyncTimer = null;
@@ -4817,6 +5047,14 @@ const OD_LINKS = {
 };
 const OD_STEPS = [[1, 'Votre compte Outlook'], [2, 'Le dossier de la classe'], [3, 'Vérification'], [4, 'C’est prêt']];
 routes.onedrive = function viewOneDrive() {
+  if (Graph.available() && !S.ui.odLocal) {
+    main.innerHTML = `<header class="page-head"><div><p class="crumb-top"><a href="#reglages">Réglages et sauvegarde</a> › OneDrive</p><h1>Connecter mon espace OneDrive</h1></div></header>
+    <p class="lead muted">Connectez-vous avec votre compte Microsoft (Outlook, Hotmail, Live), puis choisissez le dossier de la classe. L’application y enregistre en continu tout votre travail, depuis l’ordinateur comme depuis l’iPad.</p>
+    ${graphBlockHTML()}${Disk.supported && !Disk.isGraph() ? '<p class="muted small">Autre méthode, sur ordinateur seulement : <button class="add-link" data-act="od-local">passer par le dossier OneDrive de l’ordinateur</button>.</p>' : ''}`;
+    main.onclick = async (e) => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.dataset.act === 'od-local') { S.ui.odLocal = true; routes.onedrive(); return; } await graphClick(b); };
+    main.onchange = main.oninput = null;
+    return;
+  }
   if (!S.ui.od) S.ui.od = { step: Disk.meta.handle ? 3 : 1, ok1: !!Disk.meta.handle, verif: null, webOk: false };
   renderOD();
   main.onclick = odClick; main.onchange = odChange; main.oninput = null;
