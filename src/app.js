@@ -1701,7 +1701,7 @@ routes.reglages = function viewReglages() {
   const s = S.settings;
   const inp = (k, label) => `<label class="field"><span>${esc(label)}</span><input data-s="${k}" value="${esc(s[k] || '')}"></label>`;
   main.innerHTML = `
-  <header class="page-head"><h1>Réglages et sauvegarde</h1></header>
+  <header class="page-head"><div><h1>Réglages et sauvegarde</h1><p class="muted small" id="set-ver">${esc(versionText())}</p></div></header>
   <div class="settings">
     <section class="set-sec" id="disk-sec">${diskSectionHTML()}</section>
     <section class="set-sec"><h2>Apparence</h2>
@@ -1925,9 +1925,10 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
    ===================================================================== */
 const APP_VERSION = '__APP_VERSION__';
 const APP_DATE = '__APP_DATE__';
+function versionText() { return APP_VERSION.startsWith('__') ? 'Version de développement' : `Version ${APP_VERSION}${APP_DATE.startsWith('__') ? '' : ' du ' + APP_DATE}`; }
 function showVersion() {
   const v = $('#app-ver'); if (!v) return;
-  v.textContent = APP_VERSION.startsWith('__') ? 'Version de développement' : `Version ${APP_VERSION}${APP_DATE.startsWith('__') ? '' : ' · ' + APP_DATE}`;
+  v.textContent = versionText();
 }
 let updShown = false;
 async function checkUpdate() {

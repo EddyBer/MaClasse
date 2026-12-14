@@ -13,7 +13,10 @@ async def main():
             txt = await pg.inner_text('#app-ver')
             if local == 'dev':
                 check(txt == 'Version de développement', 'version de développement affichée'); await b.close(); return
-            check(local in txt, f'numéro de version affiché : {txt}')
+            check(local in txt, f'numéro de version affiché dans le menu : {txt}')
+            await pg.set_viewport_size({'width': 768, 'height': 1024}); await pg.goto(URL + '#reglages'); await pg.wait_for_timeout(500)
+            check(local in await pg.inner_text('#set-ver') and await pg.is_visible('#set-ver'), 'numéro de version visible dans Réglages, sur écran étroit')
+            await pg.set_viewport_size({'width': 1440, 'height': 950})
             await pg.wait_for_timeout(5500)
             check(await pg.locator('#upd-bar').count() == 0, 'pas de bandeau quand la version en ligne est la même')
             await pg.route('**/version.json*', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps({'version': local + '-suivante', 'date': '15/12/2026'})))
