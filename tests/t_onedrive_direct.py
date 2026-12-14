@@ -104,7 +104,9 @@ async def main():
             await B.goto(URL + '#onedrive'); await B.wait_for_timeout(1500)
             await B.click('[data-act=g-login]'); await B.wait_for_timeout(2000)
             await B.wait_for_selector('[data-gp-in]'); await B.click('[data-gp-in="Ma classe"]'); await B.wait_for_timeout(400)
-            await B.click('[data-act=gp-ok]'); await B.wait_for_timeout(1500)
+            await B.click('[data-act=gp-ok]')
+            try: await B.wait_for_function("[...document.querySelectorAll('dialog')].some(x=>x.open&&x.innerText.includes('Prendre le dossier'))", timeout=15000)
+            except Exception: pass
             dlgtxt = await B.evaluate("(()=>{const d=[...document.querySelectorAll('dialog')].find(x=>x.open);return d?d.innerText:''})()")
             check('Prendre le dossier' in dlgtxt, 'iPad : question à la première connexion')
             await B.click('dialog[open] button:has-text("Prendre le dossier")'); await B.wait_for_timeout(5000)

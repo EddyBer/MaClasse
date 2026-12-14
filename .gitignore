@@ -5,4 +5,5 @@ __pycache__/
 *.pyc
 # Par sécurité : aucune donnée de classe dans ce dépôt public
 *.zip
-*sauvegarde*
+sauvegarde-classe-*
+Sauvegardes/
