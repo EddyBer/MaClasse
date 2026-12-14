@@ -43,7 +43,8 @@ async def newpage(p, w=1440, h=950):
     ctx=await b.new_context(viewport={'width':w,'height':h},locale='fr-FR',accept_downloads=True)
     await ctx.add_init_script(INIT)
     pg=await ctx.new_page(); errs=[]
-    pg.on('pageerror',lambda e: errs.append(str(e)))
+    pg.on('pageerror',lambda e: (errs.append(str(e)), print('erreur de page :', str(e)[:300], flush=True)))
+    pg.on('console',lambda m: print('console', m.type, ':', m.text[:300], flush=True) if m.type in ('error','warning') and 'Failed to load resource' not in m.text else None)
     pg.on('console',lambda m: errs.append(m.text) if m.type=='error' else None)
     pg.on('dialog',lambda d: asyncio.ensure_future(d.accept()))
     return b,pg,errs
