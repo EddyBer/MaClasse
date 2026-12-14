@@ -1,0 +1,49 @@
+# Ma classe
+
+Application de préparation de classe pour une maternelle en triple niveau (PS, MS, GS) :
+ateliers, cahiers journaux, planification, rotations, séquences, programmation annuelle,
+progressions, documentation, étiquettes et plan de classe.
+
+Site : <https://eddyber.github.io/MaClasse/>
+
+## Où sont les données ?
+
+**Jamais dans ce dépôt**, qui est public. Les données de la classe restent dans le navigateur
+et dans le dossier OneDrive choisi dans « Réglages et sauvegarde ». Ce dépôt ne contient que le programme.
+N'y déposez ni sauvegarde, ni liste d'élèves, ni document de classe.
+
+## Organisation
+
+| Chemin | Contenu |
+| --- | --- |
+| `src/app.js` | Tout le code de l'application |
+| `src/shell.html` | La page : styles, polices et bibliothèques intégrées (pdf.js, docx-preview, JSZip) |
+| `build.py` | Assemble `src/` en un seul fichier `dist/index.html`, plus `dist/version.json` |
+| `tests/` | Tests automatiques (navigateur Chromium piloté par Playwright) et données fictives |
+| `.github/workflows/publier.yml` | Assemblage, tests et publication automatiques |
+
+## Publication
+
+Chaque modification envoyée sur la branche `main` déclenche, sur GitHub :
+
+1. l'assemblage de `dist/index.html`, avec un numéro de version (date + identifiant de la modification) ;
+2. les tests : parcours complet, exports PDF, plan de classe, OneDrive en direct (Microsoft simulé), mises à jour ;
+3. la publication du site, **seulement si tous les tests sont réussis**.
+
+Le suivi se trouve dans l'onglet **Actions** du dépôt. Les PDF produits par les tests y sont téléchargeables
+(« exports-pdf ») pour vérifier la mise en page.
+
+Quand une nouvelle version est publiée, l'application ouverte affiche « Une nouvelle version de Ma classe
+est disponible » avec un bouton **Recharger**. Le numéro de version est affiché en bas du menu.
+
+## Travailler en local
+
+```bash
+python build.py                     # produit dist/index.html (version de développement)
+pip install playwright && python -m playwright install chromium
+python tests/run_tests.py           # tous les tests
+python tests/run_tests.py t_plan.py # un seul test
+```
+
+`dist/index.html` peut aussi s'ouvrir directement comme fichier sur l'ordinateur : il fonctionne alors
+avec un dossier de l'ordinateur au lieu de la connexion directe à OneDrive.

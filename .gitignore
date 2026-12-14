@@ -1,0 +1,8 @@
+# Fichiers produits : jamais dans le dépôt
+dist/
+tests/sortie/
+__pycache__/
+*.pyc
+# Par sécurité : aucune donnée de classe dans ce dépôt public
+*.zip
+*sauvegarde*
