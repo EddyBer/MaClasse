@@ -553,6 +553,49 @@ function timelineHTML(j) {
 function miniTile(a) {
   return `<button class="mini" data-act="open-atelier" data-id="${a.id}" title="${esc(a.titre)}">${a.thumb ? `<img src="${a.thumb}" alt="">` : esc(KIND_LABEL[a.fileKind] || 'Fiche')}</button>`;
 }
+/* =====================================================================
+   Anniversaires des élèves
+   ===================================================================== */
+const CAKE = '<svg class="cake" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3c.8 1 1.2 1.8 1.2 2.4a1.2 1.2 0 0 1-2.4 0c0-.6.4-1.4 1.2-2.4z" fill="#E8A33C"/><path d="M11.4 7.5h1.2V10h-1.2z" fill="currentColor" opacity=".55"/><rect x="5" y="10" width="14" height="4.5" rx="1.6" fill="#F6CADB" stroke="currentColor" stroke-width="1.1"/><rect x="3.5" y="14.5" width="17" height="5.5" rx="1.6" fill="#F1DFC4" stroke="currentColor" stroke-width="1.1"/><path d="M5 12.5c1.2.9 2.3.9 3.5 0s2.3-.9 3.5 0 2.3.9 3.5 0 2.3-.9 3.5 0" fill="none" stroke="#fff" stroke-width="1.1"/></svg>';
+function ageAt(naissance, iso) { const [y, m, d] = naissance.split('-').map(Number); const t = parseISO(iso); let a = t.getFullYear() - y; if (t.getMonth() + 1 < m || (t.getMonth() + 1 === m && t.getDate() < d)) a--; return a; }
+function ageText(naissance) { const a = ageAt(naissance, todayISO()); if (a >= 1) return plural(a, 'an', 'ans'); const [y, m] = naissance.split('-').map(Number); const t = parseISO(todayISO()); const mo = (t.getFullYear() - y) * 12 + t.getMonth() + 1 - m; return mo > 0 ? mo + ' mois' : ''; }
+/* prochain anniversaire à partir d'une date (le 29 février se fête le 28 les autres années) */
+function nextBirthday(e, from) {
+  if (!isISO(e.naissance)) return null;
+  const [y, m, d] = e.naissance.split('-').map(Number); const f = parseISO(from).getFullYear();
+  for (const yy of [f, f + 1]) {
+    const leap = (yy % 4 === 0 && yy % 100 !== 0) || yy % 400 === 0;
+    const iso = `${yy}-${String(m).padStart(2, '0')}-${String(m === 2 && d === 29 && !leap ? 28 : d).padStart(2, '0')}`;
+    if (iso >= from) return { date: iso, age: yy - y };
+  }
+  return null;
+}
+/* jour de classe : jour travaillé, hors vacances scolaires connues */
+function enVacances(iso) { const an = anneeOf(iso); const vac = an ? (VACANCES_CONNUES[+String(an.debut).slice(0, 4)] || []) : []; return vac.some(([a, b]) => iso >= a && iso <= b); }
+const isClassDay = (iso) => isSchoolDay(iso) && !enVacances(iso);
+function prevClassDay(iso) { let d = iso; for (let i = 0; i < 40; i++) { d = addDays(d, -1); if (isClassDay(d)) return d; } return null; }
+function birthdaysOn(iso) { return sortedEleves().filter((e) => { const b = nextBirthday(e, iso); return b && b.date === iso; }); }
+function birthdaysPanelHTML() {
+  if (!S.eleves.length) return '';
+  const t = todayISO(); const lim = addDays(t, 30);
+  const list = S.eleves.map((e) => ({ e, b: nextBirthday(e, t) })).filter((x) => x.b)
+    .sort((a, b) => a.b.date.localeCompare(b.b.date) || a.e.prenom.localeCompare(b.e.prenom, 'fr'));
+  const soon = list.filter((x) => x.b.date <= lim);
+  const missing = S.eleves.filter((e) => !isISO(e.naissance)).length;
+  const row = ({ e, b }) => {
+    const today = b.date === t; const school = isClassDay(b.date); const vac = enVacances(b.date);
+    const prev = school || today ? null : prevClassDay(b.date);
+    const note = school || today ? '' : prev && prev >= t ? `à fêter le ${fmtShort(prev).toLowerCase()}${vac ? ', avant les vacances' : ''}` : vac ? 'pendant les vacances' : '';
+    return `<li class="bd${today ? ' today' : ''}"><span class="bd-date">${today ? 'Aujourd’hui' : esc(fmtShort(b.date))}</span><span class="bd-who">${gm(e.niveau, 'sm')}<b>${esc(e.prenom)}</b><span class="muted">${b.age} ans</span></span>${note ? `<small class="bd-note">${esc(note)}</small>` : ''}</li>`;
+  };
+  const nxt = list[0];
+  return `<section class="panel bd-panel"><h2>${CAKE} Anniversaires</h2>
+    ${soon.length ? `<ul class="bd-list">${soon.map(row).join('')}</ul>`
+      : nxt ? `<p>Aucun anniversaire dans les 30 prochains jours. Le prochain : <b>${esc(nxt.e.prenom)}</b>, ${esc(fmtShort(nxt.b.date).toLowerCase())} (${nxt.b.age} ans).</p>`
+      : '<p class="muted">Ajoutez les dates de naissance pour voir arriver les anniversaires.</p>'}
+    ${missing ? `<p class="muted small">${plural(missing, 'élève', 'élèves')} sans date de naissance : <a href="#etiquettes" data-act="home-eleves">compléter</a>.</p>` : ''}
+  </section>`;
+}
 routes.accueil = function viewAccueil() {
   const t = todayISO();
   const school = isSchoolDay(t);
@@ -576,10 +619,12 @@ routes.accueil = function viewAccueil() {
         <h2>${target === t ? 'Au programme aujourd’hui' : 'Prochaine journée de classe : ' + esc(fmtDay(target))}</h2>
         ${jt ? `<a class="btn small" href="#journaux/${jt.id}">Ouvrir le cahier journal</a>` : ''}
       </div>
+      ${birthdaysOn(target).length ? `<p class="bd-line">${CAKE}Anniversaire${birthdaysOn(target).length > 1 ? 's' : ''} ${target === t ? 'aujourd’hui' : 'ce jour-là'} : ${birthdaysOn(target).map((e) => `<b>${esc(e.prenom)}</b> (${nextBirthday(e, target).age} ans)`).join(', ')}.</p>` : ''}
       ${jt ? timelineHTML(jt) : `<div class="empty"><p>Le cahier journal ${target === t ? 'du jour' : 'de cette journée'} n’est pas encore prêt.</p><button class="btn primary" data-act="home-create" data-date="${target}">Préparer à partir de la journée type</button></div>`}
       <p class="next-line">${jn ? `Le cahier journal du ${esc(fmtDay(next).toLowerCase())} est prêt. <a href="#journaux/${jn.id}">L’ouvrir</a>` : `<button class="add-link" data-act="home-create" data-date="${next}">Préparer aussi le ${esc(fmtDay(next).toLowerCase())}</button>`}</p>
     </section>
     <aside class="side">
+      ${birthdaysPanelHTML()}
       <section class="panel">
         <h2>Ateliers</h2>
         <div class="count-row">${lv.map((l) => `<a class="count" href="#ateliers" data-act="home-filter" data-code="${l.code}" title="Voir les ateliers ${esc(l.nom)}">${gm(l.code)}<b>${S.ateliers.filter((a) => (a.niveaux || []).includes(l.code)).length}</b></a>`).join('')}</div>
@@ -608,6 +653,7 @@ routes.accueil = function viewAccueil() {
     else if (act === 'home-todo') { const F = atelierFilters(); F.todo = true; F.niveaux = activeLevels().map((l) => l.code); }
     else if (act === 'open-atelier') openAtelier(b.dataset.id);
     else if (act === 'home-backup') exportBackup();
+    else if (act === 'home-eleves') S.ui.lbTab = 'eleves';
   };
 };
 
@@ -2084,7 +2130,11 @@ function parseEleves(text, defLevel) {
   const out = [];
   for (let line of String(text).split(/\r?\n/)) {
     line = line.trim(); if (!line) continue;
-    let niveau = defLevel;
+    let niveau = defLevel; let naissance = '';
+    line = line.replace(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})\b|\b(\d{4})-(\d{2})-(\d{2})\b/, (m, d, mo, y, Y, M, D) => {
+      const iso = Y ? `${Y}-${M}-${D}` : `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      if (isISO(iso)) naissance = iso; return ' ';
+    }).trim();
     const keep = (p) => { const u = p.toUpperCase(); if (codes.includes(u)) { niveau = u; return false; } return true; };
     let parts = line.split(/\t|;/).map((x) => x.trim()).filter(Boolean).filter(keep);
     let prenom = '', nom = '';
@@ -2098,7 +2148,7 @@ function parseEleves(text, defLevel) {
       else prenom = words.join(' ');
     }
     if (!prenom) continue;
-    out.push({ id: uid(), prenom: nicePrenom(prenom), nom: nicePrenom(nom), niveau, photo: null, sel: true });
+    out.push({ id: uid(), prenom: nicePrenom(prenom), nom: nicePrenom(nom), niveau, photo: null, sel: true, naissance });
   }
   return out;
 }
@@ -2472,6 +2522,7 @@ function elevesPanelHTML() {
         <input data-el="nom" value="${esc(e.nom || '')}" aria-label="Nom" placeholder="Nom">
         <select data-el="niveau" aria-label="Niveau">${S.settings.niveaux.filter((n) => n.actif || n.code === e.niveau).map((n) => `<option value="${n.code}" ${n.code === e.niveau ? 'selected' : ''}>${n.code}</option>`).join('')}</select>
         <button type="button" class="icon-btn" data-act="el-del" title="Retirer de la liste" aria-label="Retirer ${esc(e.prenom)}">${I.trash}</button>
+        <label class="el-nais">${CAKE}<span>Né(e) le</span><input type="date" data-el="naissance" value="${esc(isISO(e.naissance) ? e.naissance : '')}" aria-label="Date de naissance de ${esc(e.prenom)}" max="${todayISO()}">${isISO(e.naissance) ? `<small>${ageText(e.naissance)}</small>` : ''}</label>
       </div>`).join('')}</div>`;
   }).join('')}
   ${list.length ? '<p class="muted small" style="margin-top:12px">Les photos restent sur cet ordinateur. Elles sont recadrées en carré automatiquement.</p>' : ''}`;
@@ -2518,6 +2569,7 @@ function etqInput(e) {
     const k = t.dataset.el;
     if (k === 'sel') { if (e.type !== 'change') return; el.sel = t.checked; saveEleves(); schedulePreview(); renderEtqPanelSoon(); return; }
     if (k === 'niveau') { if (e.type !== 'change') return; el.niveau = t.value; saveEleves(); renderEtqPanel(); schedulePreview(); return; }
+    if (k === 'naissance') { if (t.value && !isISO(t.value)) return; el.naissance = t.value || ''; saveEleves(); const sm = t.parentElement.querySelector('small'); if (sm) sm.textContent = t.value ? ageText(t.value) : ''; else if (t.value) t.insertAdjacentHTML('afterend', `<small>${ageText(t.value)}</small>`); return; }
     if (e.type !== 'input') return;
     el[k] = t.value; saveEleves(); schedulePreview();
   }
