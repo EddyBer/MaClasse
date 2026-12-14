@@ -8,6 +8,9 @@ from donnees import CLASSE
 AUTO = "async()=>{const root=await navigator.storage.getDirectory();try{let d=await root.getDirectoryHandle('Partage-ecole');for(const n of ['Sauvegardes','Automatiques'])d=await d.getDirectoryHandle(n);const out=[];for await(const [n] of d.entries())out.push(n);return out.sort()}catch(e){return []}}"
 
 async def main():
+    if not CHROMIUM:
+        # le dossier de l'ordinateur n'existe pas sur iPad ; la sauvegarde dans OneDrive est vérifiée par t_onedrive_direct.py
+        print('sans objet avec ce moteur : dossier de l’ordinateur indisponible'); return
     srv = server()
     try:
         async with async_playwright() as p:

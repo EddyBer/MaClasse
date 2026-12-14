@@ -108,7 +108,7 @@ async def main():
             try: await B.wait_for_function("[...document.querySelectorAll('dialog')].some(x=>x.open&&x.innerText.includes('Prendre le dossier'))", timeout=15000)
             except Exception: pass
             dlgtxt = await B.evaluate("(()=>{const d=[...document.querySelectorAll('dialog')].find(x=>x.open);return d?d.innerText:''})()")
-            check('Prendre le dossier' in dlgtxt, 'iPad : question à la première connexion')
+            check('Prendre le dossier' in dlgtxt, f"iPad : question à la première connexion — fenêtre : {dlgtxt[:200]!r} — page : {(await B.inner_text('main'))[:200]!r} — erreurs : {e2}")
             await B.click('dialog[open] button:has-text("Prendre le dossier")'); await B.wait_for_timeout(5000)
             await B.goto(URL + '#journaux/jx1'); await B.wait_for_timeout(1500)
             check('Pâte à modeler' in await B.inner_text('main'), 'iPad : cahier journal récupéré depuis OneDrive')
