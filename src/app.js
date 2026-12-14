@@ -3565,7 +3565,8 @@ const Graph = {
     return parts.length ? '/me/drive/root:/' + parts.map(encodeURIComponent).join('/') : '/me/drive/root';
   },
   children(path) { return this.p(path, '') + (path ? ':/children' : '/children'); },
-  async write(rel, blob) { return this.api('PUT', this.p(rel) + ':/content', blob, { type: blob.type || 'application/octet-stream' }); },
+  /* contenu envoyé en octets bruts (ArrayBuffer) : accepté partout, y compris par Safari */
+  async write(rel, blob) { return this.api('PUT', this.p(rel) + ':/content', await blob.arrayBuffer(), { type: blob.type || 'application/octet-stream' }); },
   /* étiquette de version d'un fichier (eTag) : change à chaque modification, sans télécharger le contenu */
   async tag(rel) { try { const it = await this.api('GET', this.p(rel) + '?$select=eTag'); return (it && it.eTag) || null; } catch (e) { if (e.name === 'NotFoundError') return null; throw e; } },
   async readFile(rel) {
