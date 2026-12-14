@@ -1008,7 +1008,7 @@ async function cloneJournal(src, date, { garderAteliers = true, viderBilan = tru
   for (const c of j.creneaux || []) {
     c.id = uid();
     for (const cell of Object.values(c.cells || {})) {
-      if (!garderAteliers) cell.ateliers = [];
+      if (!garderAteliers) { cell.ateliers = []; delete cell.enc; delete cell.dePlan; }
       if (viderTextes) cell.texte = '';
     }
   }
@@ -1025,6 +1025,7 @@ async function createJournalFromModel(date, mode) {
   const existing = journalOn(date);
   if (existing) return existing;
   const j = await cloneJournal(modele(), date, { garderAteliers: mode === 'modele', viderTextes: mode === 'horaires' });
+  const p = planFor(date); if (p && j.kind !== 'fichier') prefillJournal(j, p);
   return addJournal(j);
 }
 function defaultNewDate() {
@@ -1151,11 +1152,13 @@ function rowHTML(c, lv) {
 function cellHTML(c, k, ph) {
   const cell = cellOf(c, k);
   return `<textarea data-f="txt" data-k="${k}" rows="2" placeholder="${esc(ph)}" aria-label="${esc(ph)}">${esc(cell.texte)}</textarea>
-    <div class="chips">${cell.ateliers.map((id) => chipHTML(id, k)).join('')}<button class="add-link" data-act="link-atelier" data-k="${k}">+ atelier</button></div>`;
+    <div class="chips">${cell.ateliers.map((id) => chipHTML(id, k, cell)).join('')}<button class="add-link" data-act="link-atelier" data-k="${k}">+ atelier</button></div>`;
 }
-function chipHTML(id, k) {
+function chipHTML(id, k, cell) {
   const a = findAtelier(id); if (!a) return '';
-  return `<span class="chip"><button class="chip-open" data-act="chip-open" data-aid="${id}" title="Voir l’atelier">${esc(a.titre)}</button><button class="chip-x" data-act="chip-del" data-aid="${id}" data-k="${k}" aria-label="Retirer ${esc(a.titre)}">${I.x}</button></span>`;
+  const enc = (cell && cell.enc && cell.enc[id]) || '';
+  const fromPlan = !!(cell && (cell.dePlan || []).includes(id));
+  return `<span class="chip${fromPlan ? ' chip-plan' : ''}"${fromPlan ? ' title="Repris de la planification de la semaine"' : ''}><button class="chip-open" data-act="chip-open" data-aid="${id}" title="Voir l’atelier">${esc(a.titre)}</button><button class="chip-enc" data-act="chip-enc" data-aid="${id}" data-k="${k}" data-e="${enc}" title="Encadrement : cliquez pour changer">${esc(enc ? plEnc(enc)[1] : '+ encadrement')}</button><button class="chip-x" data-act="chip-del" data-aid="${id}" data-k="${k}" aria-label="Retirer ${esc(a.titre)}">${I.x}</button></span>`;
 }
 function renderJournalEditor(j) {
   const ed = $('#jr-editor'); if (!ed) return;
@@ -1179,6 +1182,7 @@ function renderJournalEditor(j) {
       ${j.estModele ? '<button class="btn quiet" data-act="j-resetmodel">Revenir à la journée type d’origine</button>' : '<button class="btn quiet danger" data-act="j-del">Supprimer</button>'}
     </div>
   </div>
+  ${isFile || j.estModele ? '' : planNoteHTML(j)}
   ${isFile ? '<div class="preview jr-preview" id="jr-preview"></div>' : journalTableHTML(j)}
   <div class="cj-notes">
     ${noteField('materiel', 'Matériel à préparer', j)}
@@ -1241,7 +1245,18 @@ function renderJournalEditor(j) {
         break;
       }
       case 'chip-open': openAtelier(b.dataset.aid); break;
-      case 'chip-del': { const cell = cellOf(c, b.dataset.k); cell.ateliers = cell.ateliers.filter((x) => x !== b.dataset.aid); saveJournal(j); renderJournalEditor(j); break; }
+      case 'chip-del': { const cell = cellOf(c, b.dataset.k); cell.ateliers = cell.ateliers.filter((x) => x !== b.dataset.aid); if (cell.enc) delete cell.enc[b.dataset.aid]; if (cell.dePlan) cell.dePlan = cell.dePlan.filter((x) => x !== b.dataset.aid); saveJournal(j); renderJournalEditor(j); break; }
+      case 'chip-enc': {
+        const cell = cellOf(c, b.dataset.k); cell.enc = cell.enc || {};
+        const i = PL_ENC.findIndex((x) => x[0] === (cell.enc[b.dataset.aid] || '')); const nx = PL_ENC[(i + 1) % PL_ENC.length][0];
+        if (nx) cell.enc[b.dataset.aid] = nx; else delete cell.enc[b.dataset.aid];
+        saveJournal(j); renderJournalEditor(j); break;
+      }
+      case 'j-plan-apply': {
+        const p = planFor(j.date); if (!p) break;
+        const r = prefillJournal(j, p); await saveNow('journaux', j); renderJournalEditor(j);
+        toast(`Cahier mis à jour avec la planification${planChangeText(r)}.`); break;
+      }
       case 'j-dup': duplicateJournalDialog(j); break;
       case 'j-print': await flushSaves(); printJournal(j); break;
       case 'j-word': await flushSaves(); exportJournalWord(j); break;
@@ -1439,6 +1454,7 @@ const PR_CSS = `
 .jx-at{margin:0 0 4pt 0}
 .jx-at b{font-weight:600}
 .jx-ob{font-size:7.8pt;color:#6B6876}
+.jx-enc{font-size:7.8pt;font-weight:600}
 .jx .jx-notes{margin-top:2pt;page-break-inside:avoid;break-inside:avoid}
 .pa-day{font-weight:600;font-size:10pt;padding-left:2pt}
 .jx-t .pa-c{padding:4pt}
@@ -1480,7 +1496,8 @@ function mixHex(a, b, t) {
 function jxCell(cell) {
   const t = String(cell.texte || '').trim();
   const ats = (cell.ateliers || []).map((id) => findAtelier(id)).filter(Boolean);
-  return `${t ? `<p class="jx-tx">${nl2br(t)}</p>` : ''}${ats.map((a) => `<p class="jx-at"><b>${esc(a.titre)}</b>${String(a.objectif || '').trim() ? `<br><span class="jx-ob">${esc(String(a.objectif).trim())}</span>` : ''}</p>`).join('')}`;
+  const ENC_TXT = { atsem: 'Avec l’ATSEM', enseignante: 'Avec l’enseignante', autonomie: 'En autonomie' };
+  return `${t ? `<p class="jx-tx">${nl2br(t)}</p>` : ''}${ats.map((a) => { const e = (cell.enc || {})[a.id]; return `<p class="jx-at"><b>${esc(a.titre)}</b>${String(a.objectif || '').trim() ? `<br><span class="jx-ob">${esc(String(a.objectif).trim())}</span>` : ''}${e && ENC_TXT[e] ? `<br><span class="jx-enc" style="color:${plEnc(e)[2]}">${ENC_TXT[e]}</span>` : ''}</p>`; }).join('')}`;
 }
 const JX_PAUSE = /r[ée]cr[ée]|m[ée]ridien|cantine|repas|d[ée]jeuner|pause/i;
 function journalDocHTML(j) {
@@ -2813,7 +2830,7 @@ function renderPlanEditor(p) {
       <input class="ed-theme" data-pf="titre" value="${esc(p.titre || '')}" placeholder="Thème, album, projet de la semaine (facultatif)" aria-label="Thème de la semaine">
     </div>
     <div class="actions">
-      <button class="btn primary" data-act="pl-journaux">Envoyer dans les cahiers journaux</button>
+      <button class="btn primary" data-act="pl-journaux" title="Crée les cahiers manquants et met à jour les autres">Mettre à jour les cahiers journaux</button>
       <button class="btn" data-act="pl-word">Exporter en Word</button>
       <button class="btn" data-act="pl-pdf">Exporter en PDF</button>
       <button class="btn" data-act="pl-dup">${I.copy} Copier sur la semaine suivante</button>
@@ -2939,34 +2956,79 @@ function planPicker(p, tranche, d) {
   } });
 }
 
-/* Envoi vers les cahiers journaux */
+/* =====================================================================
+   Pré-remplissage des cahiers journaux à partir de la planification de la semaine
+   - à la création d'un cahier, les ateliers planifiés ce jour-là y sont placés, avec leur encadrement ;
+   - si la planification change ensuite, le cahier propose de se mettre à jour ;
+   - seuls les ateliers venus de la planification peuvent être retirés : un ajout à la main n'est jamais touché.
+   ===================================================================== */
+function planFor(date) {
+  if (!isISO(date)) return null;
+  const p = planOfWeek(mondayOf(date)); const d = parseISO(date).getDay();
+  return p && (p.jours || []).includes(d) ? p : null;
+}
+function prefillJournal(j, p, { dry = false } = {}) {
+  const J = dry ? JSON.parse(JSON.stringify(j)) : j;
+  const d = parseISO(J.date).getDay(); const codes = activeLevels().map((l) => l.code);
+  const want = new Set(); let add = 0, rm = 0, enc = 0;
+  for (const t of p.tranches) {
+    const entries = (p.cells[pKey(t.id, d)] || []).filter((en) => findAtelier(en.atelierId)); if (!entries.length) continue;
+    let c = J.creneaux.find((x) => t.debut && x.debut === t.debut) || J.creneaux.find((x) => t.libelle && norm(x.moment).trim() === norm(t.libelle).trim());
+    if (!c) {
+      c = creneau(t.debut, t.fin, t.libelle, false);
+      const i = J.creneaux.findIndex((x) => (x.debut || '99') > (t.debut || '99'));
+      if (i < 0) J.creneaux.push(c); else J.creneaux.splice(i, 0, c);
+    }
+    for (const en of entries) {
+      const keys = c.commun ? ['commun'] : en.niveau === 'tous' ? codes : [en.niveau];
+      for (const k of keys) {
+        const cell = cellOf(c, k); cell.enc = cell.enc || {}; cell.dePlan = cell.dePlan || [];
+        want.add(c.id + '|' + k + '|' + en.atelierId);
+        if (!cell.ateliers.includes(en.atelierId)) { cell.ateliers.push(en.atelierId); add++; if (!cell.dePlan.includes(en.atelierId)) cell.dePlan.push(en.atelierId); }
+        const e = en.encadrement || '';
+        if (e && cell.enc[en.atelierId] !== e) { cell.enc[en.atelierId] = e; enc++; }
+      }
+    }
+  }
+  for (const c of J.creneaux) for (const [k, cell] of Object.entries(c.cells || {})) for (const aid of [...(cell.dePlan || [])]) {
+    if (want.has(c.id + '|' + k + '|' + aid)) continue;
+    cell.dePlan = cell.dePlan.filter((x) => x !== aid);
+    if (cell.ateliers.includes(aid)) { cell.ateliers = cell.ateliers.filter((x) => x !== aid); rm++; }
+    if (cell.enc) delete cell.enc[aid];
+  }
+  return { add, rm, enc, n: add + rm + enc };
+}
+function planChangeText(r) {
+  const parts = [];
+  if (r.add) parts.push(plural(r.add, 'atelier ajouté', 'ateliers ajoutés'));
+  if (r.rm) parts.push(plural(r.rm, 'atelier retiré', 'ateliers retirés'));
+  if (r.enc) parts.push(plural(r.enc, 'encadrement précisé', 'encadrements précisés'));
+  return parts.length ? ' : ' + parts.join(', ') : '';
+}
+function planNoteHTML(j) {
+  const p = planFor(j.date); if (!p) return '';
+  const r = prefillJournal(j, p, { dry: true });
+  const lien = `<a href="#planification/${esc(p.id)}">planification de la semaine du ${esc(fmtDM(p.lundi))}</a>`;
+  if (!r.n) return (j.creneaux || []).some((c) => Object.values(c.cells || {}).some((x) => (x.dePlan || []).length)) ? `<p class="jr-plan ok">${I.check || ''}Ateliers repris de la ${lien}.</p>` : '';
+  const what = []; if (r.add) what.push(plural(r.add, 'atelier à ajouter', 'ateliers à ajouter')); if (r.rm) what.push(plural(r.rm, 'atelier à retirer', 'ateliers à retirer')); if (r.enc) what.push(plural(r.enc, 'encadrement à préciser', 'encadrements à préciser'));
+  return `<div class="jr-plan"><span>La ${lien} prévoit des changements pour ce jour : ${what.join(', ')}. Vos ajouts à la main ne seront pas touchés.</span><button class="btn small primary" data-act="j-plan-apply">Mettre à jour ce cahier</button></div>`;
+}
+/* Bouton de la planification : crée les cahiers manquants et met à jour les autres */
 async function planToJournals(p) {
-  const days = p.jours.filter((d) => p.tranches.some((t) => (p.cells[pKey(t.id, d)] || []).length));
+  const days = p.jours.filter((d) => p.tranches.some((t) => (p.cells[pKey(t.id, d)] || []).length) || journalOn(planDayISO(p, d)));
   if (!days.length) { toast('Aucun atelier planifié cette semaine.'); return; }
-  if (!confirm(`Ajouter les ateliers planifiés dans les cahiers journaux de ${plural(days.length, 'jour', 'jours')} ?\nLes cahiers manquants seront créés à partir de la journée type. Rien n’est effacé ; un atelier déjà présent n’est pas ajouté deux fois.`)) return;
-  const codes = activeLevels().map((l) => l.code);
-  let nAt = 0, nCrees = 0; const skipped = [];
+  if (!confirm(`Mettre à jour les cahiers journaux de ${plural(days.length, 'jour', 'jours')} avec cette planification ?\nLes cahiers manquants seront créés à partir de la journée type. Les ateliers ajoutés à la main dans les cahiers ne sont jamais retirés.`)) return;
+  let tot = { add: 0, rm: 0, enc: 0 }, nCrees = 0; const skipped = [];
   for (const d of days) {
     const date = planDayISO(p, d);
     let j = journalOn(date);
-    if (!j) { j = await createJournalFromModel(date, 'modele'); nCrees++; }
+    if (!j) { if (!p.tranches.some((t) => (p.cells[pKey(t.id, d)] || []).length)) continue; j = await createJournalFromModel(date, 'modele'); nCrees++; continue; }
     if (j.kind === 'fichier') { skipped.push(fmtShort(date)); continue; }
-    for (const t of p.tranches) {
-      const entries = p.cells[pKey(t.id, d)] || []; if (!entries.length) continue;
-      let c = j.creneaux.find((x) => t.debut && x.debut === t.debut) || j.creneaux.find((x) => t.libelle && norm(x.moment).trim() === norm(t.libelle).trim());
-      if (!c) {
-        c = creneau(t.debut, t.fin, t.libelle, false);
-        const idx = j.creneaux.findIndex((x) => (x.debut || '99') > (t.debut || '99'));
-        if (idx < 0) j.creneaux.push(c); else j.creneaux.splice(idx, 0, c);
-      }
-      for (const en of entries) {
-        const keys = c.commun ? ['commun'] : en.niveau === 'tous' ? codes : [en.niveau];
-        for (const k of keys) { const cell = cellOf(c, k); if (!cell.ateliers.includes(en.atelierId)) { cell.ateliers.push(en.atelierId); nAt++; } }
-      }
-    }
-    await saveNow('journaux', j);
+    const r = prefillJournal(j, p); for (const k of ['add', 'rm', 'enc']) tot[k] += r[k];
+    if (r.n) await saveNow('journaux', j);
   }
-  toast(`${plural(nAt, 'atelier ajouté', 'ateliers ajoutés')} dans les cahiers journaux${nCrees ? `, dont ${plural(nCrees, 'cahier créé', 'cahiers créés')}` : ''}.${skipped.length ? ` Cahiers en fichier ignorés : ${skipped.join(', ')}.` : ''}`);
+  const txt = planChangeText(tot);
+  toast(`${nCrees ? plural(nCrees, 'cahier journal créé', 'cahiers journaux créés') + ' et pré-rempli' + (nCrees > 1 ? 's' : '') : 'Cahiers journaux à jour'}${txt ? (nCrees ? ' ; autres cahiers' : '') + txt : ''}.${skipped.length ? ` Cahiers en fichier ignorés : ${skipped.join(', ')}.` : ''}`);
 }
 
 /* Export Word et PDF */

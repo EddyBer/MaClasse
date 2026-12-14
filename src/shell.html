@@ -286,6 +286,16 @@ dialog.wide{width:min(1200px,calc(100vw - 24px));height:min(880px,calc(100vh - 2
 .pchip .chip-open{white-space:normal;max-width:none;flex:1;min-width:0;overflow-wrap:anywhere}
 .pchip .gm.sm{min-width:26px}
 .pchip{flex-wrap:wrap}
+.chip:has(.chip-enc){flex-wrap:wrap;row-gap:0}
+.chip:has(.chip-enc) .chip-open{flex:1 1 0;min-width:0}
+.chip-enc{order:3;flex-basis:100%;text-align:left;border:0;background:transparent;font:inherit;font-size:11px;color:var(--ink-2);padding:0 8px 3px 10px;margin-top:-2px;cursor:pointer;white-space:nowrap}
+.chip-enc[data-e=""]{opacity:.55}.chip-enc:hover{opacity:1;text-decoration:underline}
+.chip-enc[data-e=atsem]{color:#B5695A;font-weight:600}.chip-enc[data-e=enseignante]{color:#4F6AA3;font-weight:600}.chip-enc[data-e=autonomie]{color:#4E8A66;font-weight:600}
+[data-theme=dark] .chip-enc[data-e=atsem]{color:#F0A898}[data-theme=dark] .chip-enc[data-e=enseignante]{color:#A9C0F0}[data-theme=dark] .chip-enc[data-e=autonomie]{color:#9FD8B4}
+.chip-plan{box-shadow:inset 3px 0 0 color-mix(in srgb,var(--primary) 55%,transparent)}
+.jr-plan{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 14px;padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--primary) 10%,var(--sheet));border:1px solid color-mix(in srgb,var(--primary) 30%,var(--line))}
+.jr-plan span{flex:1 1 320px}
+p.jr-plan.ok{display:block;background:transparent;border:0;padding:0;color:var(--ink-2);font-size:13px}
 .g-block{border:1px solid var(--line);border-radius:14px;padding:14px 16px 2px;margin:0 0 18px;background:var(--sheet)}
 .g-block h2{display:flex;align-items:center;gap:8px;margin:0 0 6px}
 .g-list{max-height:min(50vh,360px);overflow:auto}
