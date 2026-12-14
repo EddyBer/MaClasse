@@ -80,7 +80,7 @@ async def main():
     mkdirs('Ma classe'); mkdirs('Documents')
     try:
         async with async_playwright() as p:
-            b = await p.chromium.launch(executable_path=CHROME) if CHROME else await p.chromium.launch()
+            b = await lancer(p)
             # --- ordinateur ---
             c1, A, e1 = await ctx(b)
             await A.goto(URL); await A.wait_for_timeout(1200); await A.evaluate(SEED)
@@ -94,6 +94,8 @@ async def main():
             await A.click('[data-act=gp-ok]'); await A.wait_for_timeout(6000)
             files = sorted(k for k, v in DRIVE.items() if not v.get('folder'))
             check(any(f.endswith('index.json') for f in files) and any('/journaux/' in f for f in files), f'données envoyées dans OneDrive ({len(files)} fichiers)')
+            await A.wait_for_timeout(5000)
+            check(any(k.startswith('ma classe/sauvegardes/automatiques/sauvegarde du ') for k in DRIVE), 'sauvegarde automatique enregistrée dans OneDrive')
             check('Enregistrement en direct' in await A.inner_text('.g-block'), 'réglages : OneDrive en direct actif')
             # --- iPad ---
             c2, B, e2 = await ctx(b, ipad=True)

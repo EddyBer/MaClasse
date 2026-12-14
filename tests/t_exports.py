@@ -8,7 +8,7 @@ from donnees import CLASSE, PROGRESSION, PLANIF
 async def pdf(pg, nom):
     await pg.wait_for_timeout(400)
     h = await pg.inner_html('#print-root')   # à lire avant : l'impression vide la zone ensuite
-    await pg.pdf(path=str(OUT / f'{nom}.pdf'), prefer_css_page_size=True, print_background=True)
+    if CHROMIUM: await pg.pdf(path=str(OUT / f'{nom}.pdf'), prefer_css_page_size=True, print_background=True)
     return h
 
 async def main():
@@ -37,8 +37,9 @@ async def main():
             await pg.goto(URL + '#planification/plx'); await pg.wait_for_timeout(1500)
             await pg.click('[data-act=pl-pdf]'); h = await pdf(pg, 'planification')
             check('pa-e' in h and 'Matériel de la semaine' in h and 'ATSEM' in h, 'planification : grille, encadrement, page matériel')
-            n = int(subprocess.run(['python3', '-c', f"import re;print(len(re.findall(rb'/Type\\s*/Page[^s]', open(r'{OUT / 'planification.pdf'}','rb').read())))"], capture_output=True, text=True).stdout or 0)
-            check(n == 2, f'planification sur 2 pages ({n})')
+            if CHROMIUM:
+              n = int(subprocess.run(['python3', '-c', f"import re;print(len(re.findall(rb'/Type\\s*/Page[^s]', open(r'{OUT / 'planification.pdf'}','rb').read())))"], capture_output=True, text=True).stdout or 0)
+              check(n == 2, f'planification sur 2 pages ({n})')
             check(not errs, 'aucune erreur JavaScript : ' + '; '.join(errs))
             await b.close()
     finally: srv.terminate()

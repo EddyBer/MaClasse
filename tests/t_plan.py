@@ -47,19 +47,20 @@ async def main():
             await pg.keyboard.press('Control+z'); await pg.wait_for_timeout(700)
             check(len((await plan())['eleves']) == 2, 'Ctrl+Z annule la répartition')
             # au doigt (écran tactile simulé)
-            cdp = await pg.context.new_cdp_session(pg); await cdp.send('Emulation.setTouchEmulationEnabled', {'enabled': True, 'maxTouchPoints': 5})
-            async def doigt(a, z):
-                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': a[0], 'y': a[1]}]})
-                for i in range(1, 11):
-                    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': a[0] + (z[0] - a[0]) * i / 10, 'y': a[1] + (z[1] - a[1]) * i / 10}]}); await pg.wait_for_timeout(16)
-                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await pg.wait_for_timeout(800)
-            await doigt(await mid('[data-kid="k5"]'), await pg.evaluate(TOS, [450, 330]))
-            check(any(s['id'] == 'k5' for s in (await plan())['eleves']), 'élève glissé au doigt sur le plan')
-            await doigt(await mid('[data-st="k5"]'), (700, 3))
-            check(not any(s['id'] == 'k5' for s in (await plan())['eleves']), 'élève retiré au doigt en le sortant de la pièce')
+            if CHROMIUM:  # simulation du doigt disponible avec Chrome seulement
+                cdp = await pg.context.new_cdp_session(pg); await cdp.send('Emulation.setTouchEmulationEnabled', {'enabled': True, 'maxTouchPoints': 5})
+                async def doigt(a, z):
+                    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': a[0], 'y': a[1]}]})
+                    for i in range(1, 11):
+                        await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': a[0] + (z[0] - a[0]) * i / 10, 'y': a[1] + (z[1] - a[1]) * i / 10}]}); await pg.wait_for_timeout(16)
+                    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await pg.wait_for_timeout(800)
+                await doigt(await mid('[data-kid="k5"]'), await pg.evaluate(TOS, [450, 330]))
+                check(any(s['id'] == 'k5' for s in (await plan())['eleves']), 'élève glissé au doigt sur le plan')
+                await doigt(await mid('[data-st="k5"]'), (700, 3))
+                check(not any(s['id'] == 'k5' for s in (await plan())['eleves']), 'élève retiré au doigt en le sortant de la pièce')
             await pg.click('[data-act=pl-pdf]'); await pg.wait_for_timeout(500)
             check('Table des fusées' in await pg.inner_html('#print-root'), 'impression du plan')
-            await pg.pdf(path=str(OUT / 'plan-de-classe.pdf'), prefer_css_page_size=True, print_background=True)
+            if CHROMIUM: await pg.pdf(path=str(OUT / 'plan-de-classe.pdf'), prefer_css_page_size=True, print_background=True)
             check(not errs, 'aucune erreur JavaScript : ' + '; '.join(errs))
             await b.close()
     finally: srv.terminate()

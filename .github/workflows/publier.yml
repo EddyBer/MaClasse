@@ -1,10 +1,11 @@
-# Assemble Ma classe, lance les tests, puis publie le site si tout est réussi.
+# Assemble Ma classe, lance les tests avec le moteur de Chrome et celui de Safari (iPad),
+# puis publie le site si tout est réussi (branche main seulement).
 # Réglage nécessaire une seule fois : Settings › Pages › Source : « GitHub Actions ».
 name: Tester et publier
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
@@ -14,30 +15,42 @@ permissions:
   id-token: write
 
 concurrency:
-  group: publication
+  group: publication-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   tester:
+    name: Tests (${{ matrix.nom }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - navigateur: chromium
+            nom: Chrome et Edge
+          - navigateur: webkit
+            nom: Safari et iPad
+    env:
+      NAVIGATEUR: ${{ matrix.navigateur }}
     steps:
       # Le dépôt utilise des identifiants SHA-256, que actions/checkout ne sait pas récupérer :
       # on clone donc avec git directement (dépôt public, pas besoin de jeton).
       - name: Récupérer le code
         run: |
-          git clone --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://github.com/${GITHUB_REPOSITORY}.git" . 2>/dev/null \
+            || git clone --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" .
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             git fetch --depth 1 origin "${GITHUB_REF}" && git checkout -q FETCH_HEAD
           fi
           git log -1 --format='%h %s'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Installer Playwright et Chromium
+      - name: Installer Playwright et le navigateur
         run: |
-          pip install playwright==1.49.1
-          python -m playwright install --with-deps chromium
+          pip install playwright==1.63.0
+          python -m playwright install --with-deps "${NAVIGATEUR}"
       - name: Assembler index.html
         run: |
           export VERSION="$(TZ=Europe/Paris date +%Y.%m.%d)-${GITHUB_SHA::7}"
@@ -45,20 +58,22 @@ jobs:
           python build.py
       - name: Lancer les tests
         run: python tests/run_tests.py
-      - name: Garder les PDF produits par les tests
+      - name: Garder les PDF et captures produits par les tests
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
-          name: exports-pdf
+          name: sorties-${{ matrix.navigateur }}
           path: tests/sortie/
           retention-days: 14
+          if-no-files-found: ignore
       - name: Préparer la publication
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
+        if: matrix.navigateur == 'chromium' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
   publier:
+    name: Publier le site
     needs: tester
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -67,4 +82,4 @@ jobs:
       url: ${{ steps.deploiement.outputs.page_url }}
     steps:
       - id: deploiement
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

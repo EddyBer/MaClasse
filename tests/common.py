@@ -5,6 +5,12 @@ DIST = HERE.parent / 'dist'
 FIX = HERE / 'fixtures'
 OUT = HERE / 'sortie'; OUT.mkdir(exist_ok=True)
 CHROME = os.environ.get('CHROME') or None   # None : le Chromium installé par Playwright
+# Moteur du navigateur : chromium (Chrome, Edge) ou webkit (Safari, iPad)
+NAV = os.environ.get('NAVIGATEUR', 'chromium')
+CHROMIUM = NAV == 'chromium'
+async def lancer(p):
+    if CHROMIUM: return await (p.chromium.launch(executable_path=CHROME) if CHROME else p.chromium.launch())
+    return await getattr(p, NAV).launch()
 PORT = 8765
 URL = f'http://localhost:{PORT}/index.html'
 LISTE="Léa\nNoah\nINÈS\nMARTIN Jules\nSacha MS\nRose-Marie\nTimothée MS\nZoé GS\nAdam GS\nLOUIS-ÉTIENNE GS\nMaëlys MS"
@@ -33,7 +39,7 @@ def check(cond, msg):
     if not cond: raise AssertionError(msg)
     print('ok :', msg)
 async def newpage(p, w=1440, h=950):
-    b=await p.chromium.launch(executable_path=CHROME) if CHROME else await p.chromium.launch()
+    b=await lancer(p)
     ctx=await b.new_context(viewport={'width':w,'height':h},locale='fr-FR',accept_downloads=True)
     await ctx.add_init_script(INIT)
     pg=await ctx.new_page(); errs=[]

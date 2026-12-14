@@ -1868,17 +1868,40 @@ async function storageInfo() {
     el.textContent = `Espace utilisé : ${mo} Mo pour ${plural(S.ateliers.length, 'fiche', 'fiches')}, ${plural(S.journaux.filter((j) => !j.estModele).length, 'cahier journal', 'cahiers journaux')} et ${plural(S.rotations.length, 'rotation', 'rotations')}. ${persisted ? 'Le navigateur a accepté de conserver ces données durablement.' : 'Le navigateur peut effacer ces données s’il manque de place : pensez aux sauvegardes.'}`;
   } catch (e) { /* rien */ }
 }
+/* Fichier .zip de sauvegarde ; sans les fiches jointes (PDF, Word), il ne contient que les données */
+async function backupZip(avecFichiers) {
+  const JSZip = await getZip();
+  const zip = new JSZip();
+  const files = avecFichiers ? await DB.all('files') : [];
+  const data = { app: 'classe-maternelle', version: 5, exportedAt: new Date().toISOString(), settings: S.settings, ateliers: S.ateliers, journaux: S.journaux, rotations: S.rotations, plannings: S.plannings, dossiers: S.dossiers, documents: S.documents, sequences: S.sequences, planches: S.planches, programmations: S.programmations, progressions: S.progressions, plans: S.plans, eleves: S.eleves, etiquettes: S.etq, files: files.map((f) => ({ id: f.id, name: f.name, type: f.type })), sansFichiers: !avecFichiers };
+  zip.file('donnees.json', JSON.stringify(data));
+  for (const f of files) zip.file('fichiers/' + f.id, f.blob);
+  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+}
+/* Sauvegarde automatique : une fois par semaine, dans « Sauvegardes/Automatiques » du dossier de stockage.
+   Les 8 dernières sont gardées. Les fiches jointes n'y sont pas : elles sont déjà rangées dans le dossier. */
+const AUTO_DIR = 'Sauvegardes/Automatiques'; const AUTO_GARDER = 8; const AUTO_DELAI = 7 * 864e5;
+let autoBusy = false;
+async function autoBackup({ force = false } = {}) {
+  if (autoBusy || !Disk.meta.handle || Disk.meta.autoSauvegarde === false || Disk.state !== 'granted') return false;
+  if (!force && Date.now() - (Disk.meta.autoDerniere || 0) < AUTO_DELAI) return false;
+  autoBusy = true;
+  try {
+    const d = new Date(); const nom = `Sauvegarde du ${todayISO()} à ${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}.zip`;
+    await Disk.write(`${AUTO_DIR}/${nom}`, await backupZip(false));
+    const liste = [...(Disk.meta.autoListe || []).filter((x) => x !== nom), nom];
+    while (liste.length > AUTO_GARDER) await removeQuiet(`${AUTO_DIR}/${liste.shift()}`);
+    Disk.meta.autoListe = liste; Disk.meta.autoDerniere = Date.now();
+    await Disk.saveMeta();
+    return true;
+  } catch (e) { console.warn('Sauvegarde automatique reportée', e); return false; }
+  finally { autoBusy = false; }
+}
 async function exportBackup() {
   try {
     await flushSaves();
     toast('Préparation de la sauvegarde…', true);
-    const JSZip = await getZip();
-    const zip = new JSZip();
-    const files = await DB.all('files');
-    const data = { app: 'classe-maternelle', version: 5, exportedAt: new Date().toISOString(), settings: S.settings, ateliers: S.ateliers, journaux: S.journaux, rotations: S.rotations, plannings: S.plannings, dossiers: S.dossiers, documents: S.documents, sequences: S.sequences, planches: S.planches, programmations: S.programmations, progressions: S.progressions, plans: S.plans, eleves: S.eleves, etiquettes: S.etq, files: files.map((f) => ({ id: f.id, name: f.name, type: f.type })) };
-    zip.file('donnees.json', JSON.stringify(data));
-    for (const f of files) zip.file('fichiers/' + f.id, f.blob);
-    const blob = await zip.generateAsync({ type: 'blob' });
+    const blob = await backupZip(true);
     const zname = `sauvegarde-classe-${todayISO()}.zip`;
     const onDisk = await diskWriteBackup(zname, blob);
     if (!onDisk) download(blob, zname);
@@ -3304,6 +3327,10 @@ async function diskWriteBackup(name, blob) {
   if (Disk.state !== 'granted') return false;
   try { await Disk.write('Sauvegardes/' + name, blob); return true; } catch (e) { console.error(e); return false; }
 }
+function autoBackupHTML(m) {
+  return `<label class="check" style="margin-top:6px"><input type="checkbox" data-diskopt="autoSauvegarde" ${m.autoSauvegarde !== false ? 'checked' : ''}> Sauvegarde automatique chaque semaine dans « ${esc(AUTO_DIR.replace('/', ' / '))} » (les ${AUTO_GARDER} dernières sont gardées)</label>
+    <p class="muted small" style="margin:2px 0 0 26px">${m.autoDerniere ? `Dernière : ${esc(ilya(m.autoDerniere))}. ` : ''}<button class="add-link" data-act="auto-now">Faire une sauvegarde maintenant</button></p>`;
+}
 function updateDiskBadge() {
   const rn = $('#rail-note'); if (rn) rn.textContent = Disk.isGraph() ? `Vos données sont enregistrées dans votre OneDrive, dossier « ${Disk.meta.nom} ».` : Disk.meta.handle ? `Vos données sont enregistrées dans le dossier « ${Disk.meta.nom} ».` : 'Vos données restent sur cet ordinateur, dans ce navigateur.';
   const b = $('#disk-badge'); if (!b) return;
@@ -3343,6 +3370,7 @@ function diskSectionHTML() {
     </div>` : `<div class="actions" style="margin:12px 0"><button class="btn" data-act="disk-sync">Tout réécrire maintenant</button></div>`}
     <label class="check" style="margin-top:10px"><input type="checkbox" data-diskopt="lisibles" ${m.lisibles !== false ? 'checked' : ''}> Ajouter une copie lisible de chaque cahier journal, séquence, planification (Word) et planche d’étiquettes (page à imprimer)</label>
     <label class="check" style="margin-top:6px"><input type="checkbox" data-diskopt="sauvegardes" ${m.sauvegardes ? 'checked' : ''}> Enregistrer aussi les sauvegardes .zip dans ce dossier</label>
+    ${autoBackupHTML(m)}
     <details class="disk-help">
       <summary>Comment le dossier est rangé, et comment choisir un dossier réseau</summary>
       <ul class="disk-tree">
@@ -3375,6 +3403,7 @@ async function diskClick(b) {
       break;
     case 'disk-reconnect': if (await Disk.reconnect()) { await refreshDiskSection(); await dataSync({ verbose: true }); await diskSync({ verbose: false }); } else toast('Le navigateur n’a pas donné accès au dossier.'); break;
     case 'disk-sync': Disk.meta.lisiblesMap = {}; await dataSync({ verbose: false }); await diskSync({ force: true, verbose: true }); break;
+    case 'auto-now': { b.disabled = true; const ok = await autoBackup({ force: true }); toast(ok ? `Sauvegarde enregistrée dans « ${Disk.meta.nom} / Sauvegardes / Automatiques ».` : 'Sauvegarde impossible pour le moment : vérifiez la connexion au dossier.'); await refreshDiskSection(); break; }
     case 'disk-forget':
       if (confirm(`Ne plus copier les fichiers dans « ${Disk.meta.nom} » ? Les fichiers déjà copiés restent dans le dossier.`)) { await Disk.forget(); await refreshDiskSection(); toast('Le dossier de stockage n’est plus utilisé.'); }
       break;
@@ -3866,6 +3895,7 @@ async function dataSync({ mode = 'fusion', verbose = false } = {}) {
     await lisiblesSync();
     Disk.meta.dataSync = Date.now(); Disk.meta.erreur = '';
     await Disk.saveMeta();
+    setTimeout(() => autoBackup(), 4000);
     if (pulled) {
       S.ui.af = null; applyBrand(); applyTheme();
       if (!dlg.open && !dlg2.open && !S.ui.plBusy) route();
@@ -4646,6 +4676,7 @@ function odStepHTML(n) {
     <div class="stack" style="margin-top:18px">
       <label class="check"><input type="checkbox" data-diskopt="lisibles" ${m.lisibles !== false ? 'checked' : ''}> Ajouter une copie lisible de chaque cahier journal, séquence, planification et planche d’étiquettes</label>
       <label class="check"><input type="checkbox" data-diskopt="sauvegardes" ${m.sauvegardes ? 'checked' : ''}> Enregistrer aussi les sauvegardes .zip dans OneDrive</label>
+    ${autoBackupHTML(m)}
     </div>
     ${odNav(true, 'od-finish', true, 'Terminer')}`;
 }
@@ -4695,6 +4726,7 @@ async function odClick(e) {
   switch (b.dataset.act) {
     case 'od-go': { const n = +b.dataset.n; if (n <= st.step || (n === 2 && done[1]) || (n === 3 && done[2]) || (n === 4 && done[3])) { st.step = n; renderOD(); } else toast('Terminez d’abord l’étape en cours.'); break; }
     case 'od-prev': st.step = Math.max(1, st.step - 1); renderOD(); break;
+    case 'auto-now': { b.disabled = true; const ok = await autoBackup({ force: true }); toast(ok ? 'Sauvegarde automatique enregistrée.' : 'Sauvegarde impossible pour le moment.'); renderOD(); break; }
     case 'od-next': st.step = Math.min(4, st.step + 1); renderOD(); if (st.step === 3 && !st.verif) odVerify(); break;
     case 'od-choose':
       try {

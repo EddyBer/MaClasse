@@ -27,8 +27,10 @@ N'y déposez ni sauvegarde, ni liste d'élèves, ni document de classe.
 Chaque modification envoyée sur la branche `main` déclenche, sur GitHub :
 
 1. l'assemblage de `dist/index.html`, avec un numéro de version (date + identifiant de la modification) ;
-2. les tests : parcours complet, exports PDF, plan de classe, OneDrive en direct (Microsoft simulé), mises à jour ;
-3. la publication du site, **seulement si tous les tests sont réussis**.
+2. les tests, deux fois : avec le moteur de Chrome et Edge, et avec celui de Safari (iPad) ;
+3. la publication du site, **seulement si tous les tests sont réussis avec les deux moteurs**.
+
+Une branche autre que `main` lance les tests sans publier : pratique pour essayer une modification.
 
 Le suivi se trouve dans l'onglet **Actions** du dépôt. Les PDF produits par les tests y sont téléchargeables
 (« exports-pdf ») pour vérifier la mise en page.
@@ -43,6 +45,7 @@ python build.py                     # produit dist/index.html (version de dével
 pip install playwright && python -m playwright install chromium
 python tests/run_tests.py           # tous les tests
 python tests/run_tests.py t_plan.py # un seul test
+NAVIGATEUR=webkit python tests/run_tests.py   # avec le moteur de Safari (python -m playwright install webkit)
 ```
 
 Pour un usage sans Internet sur l'ordinateur, la version autonome `Ma-classe.html` (un seul fichier)
@@ -54,6 +57,9 @@ au lieu de la connexion directe à OneDrive.
 - L'application ne relit l'index de OneDrive que si son étiquette de version a changé : une relève
   sans changement ne télécharge rien.
 - Les envois vers OneDrive se font par quatre en parallèle.
+- Une sauvegarde automatique (.zip des données, sans les fiches jointes déjà rangées dans le dossier) est
+  faite chaque semaine dans « Sauvegardes / Automatiques » ; les 8 dernières sont gardées. Désactivable
+  dans « Réglages et sauvegarde ».
 - Un document modifié sur deux appareils en même temps n'est jamais écrasé en silence : la version la
   plus récente garde sa place, l'autre est conservée à côté, marquée « (autre version) », et un message
   le signale. Pour les programmations, progressions et planifications, la plus récente est gardée et un
