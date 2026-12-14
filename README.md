@@ -18,7 +18,7 @@ N'y déposez ni sauvegarde, ni liste d'élèves, ni document de classe.
 | --- | --- |
 | `src/app.js` | Tout le code de l'application |
 | `src/shell.html` | La page : styles, polices et bibliothèques intégrées (pdf.js, docx-preview, JSZip) |
-| `build.py` | Assemble `src/` en un seul fichier `dist/index.html`, plus `dist/version.json` |
+| `build.py` | Assemble `src/` dans `dist/` : `index.html` (page publiée, légère), `assets/` (polices et bibliothèques, gardées en cache par le navigateur), `Ma-classe.html` (version autonome en un seul fichier) et `version.json` |
 | `tests/` | Tests automatiques (navigateur Chromium piloté par Playwright) et données fictives |
 | `.github/workflows/publier.yml` | Assemblage, tests et publication automatiques |
 
@@ -45,5 +45,16 @@ python tests/run_tests.py           # tous les tests
 python tests/run_tests.py t_plan.py # un seul test
 ```
 
-`dist/index.html` peut aussi s'ouvrir directement comme fichier sur l'ordinateur : il fonctionne alors
-avec un dossier de l'ordinateur au lieu de la connexion directe à OneDrive.
+Pour un usage sans Internet sur l'ordinateur, la version autonome `Ma-classe.html` (un seul fichier)
+se télécharge depuis « Réglages et sauvegarde ». Elle fonctionne avec un dossier de l'ordinateur
+au lieu de la connexion directe à OneDrive.
+
+## Synchronisation avec OneDrive
+
+- L'application ne relit l'index de OneDrive que si son étiquette de version a changé : une relève
+  sans changement ne télécharge rien.
+- Les envois vers OneDrive se font par quatre en parallèle.
+- Un document modifié sur deux appareils en même temps n'est jamais écrasé en silence : la version la
+  plus récente garde sa place, l'autre est conservée à côté, marquée « (autre version) », et un message
+  le signale. Pour les programmations, progressions et planifications, la plus récente est gardée et un
+  message le signale.

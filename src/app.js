@@ -305,24 +305,31 @@ $('#file-input').addEventListener('change', (e) => {
 /* =====================================================================
    Bibliothèques embarquées (chargées seulement si besoin)
    ===================================================================== */
+/* Dans la version publiée, chaque bibliothèque est un fichier à part (data-src), gardé en cache
+   par le navigateur ; dans la version autonome (fichier unique), elle est dans la page. */
 const loadedLibs = {};
 function loadLib(id) {
-  if (loadedLibs[id]) return;
-  const src = document.getElementById(id);
-  const s = document.createElement('script');
-  s.textContent = src.textContent;
-  document.head.appendChild(s);
-  loadedLibs[id] = true;
+  if (!loadedLibs[id]) loadedLibs[id] = new Promise((resolve, reject) => {
+    const src = document.getElementById(id);
+    const s = document.createElement('script');
+    if (src && src.dataset.src) {
+      s.src = src.dataset.src;
+      s.onload = () => resolve();
+      s.onerror = () => { delete loadedLibs[id]; s.remove(); reject(new Error('Outil d’aperçu non chargé : vérifiez la connexion Internet puis réessayez.')); };
+      document.head.appendChild(s);
+    } else { s.textContent = src ? src.textContent : ''; document.head.appendChild(s); resolve(); }
+  });
+  return loadedLibs[id];
 }
-function getPdfLib() {
-  loadLib('lib-pdfworker');
-  loadLib('lib-pdf');
+async function getPdfLib() {
+  await loadLib('lib-pdfworker');
+  await loadLib('lib-pdf');
   return window.pdfjsLib || window['pdfjs-dist/build/pdf'];
 }
-function getZip() { loadLib('lib-jszip'); return window.JSZip; }
-function getDocx() { getZip(); loadLib('lib-docx'); return window.docx; }
+async function getZip() { await loadLib('lib-jszip'); return window.JSZip; }
+async function getDocx() { await getZip(); await loadLib('lib-docx'); return window.docx; }
 async function openPdf(blob) {
-  const lib = getPdfLib();
+  const lib = await getPdfLib();
   const data = new Uint8Array(await blob.arrayBuffer());
   return lib.getDocument({ data, isEvalSupported: false }).promise;
 }
@@ -371,7 +378,7 @@ async function makeThumb(blob, kind) {
       return { thumb: c.toDataURL('image/jpeg', 0.8) };
     }
     if (kind === 'docx') {
-      const JSZip = getZip();
+      const JSZip = await getZip();
       const zip = await JSZip.loadAsync(blob);
       const xml = zip.file('word/document.xml') ? await zip.file('word/document.xml').async('string') : '';
       const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -447,7 +454,7 @@ async function renderPreview(box, fileId, kind) {
       if (n > max && alive()) box.insertAdjacentHTML('beforeend', `<p class="muted">Encore ${n - max} pages : ouvrez le PDF pour tout voir.</p>`);
       pdf.destroy();
     } else if (kind === 'docx') {
-      const docx = getDocx();
+      const docx = await getDocx();
       box.innerHTML = '';
       const holder = document.createElement('div');
       holder.className = 'docx-holder';
@@ -1737,6 +1744,7 @@ routes.reglages = function viewReglages() {
       <p class="muted" id="storage-info"></p>
       <div class="actions" style="margin:12px 0"><button class="btn primary" data-act="backup-export">Exporter une sauvegarde (.zip)</button><button class="btn" data-act="backup-import">Restaurer une sauvegarde</button></div>
       <p class="muted">${s.derniereSauvegarde ? `Dernière sauvegarde : ${ilya(s.derniereSauvegarde)}.` : 'Aucune sauvegarde exportée pour l’instant.'} Conseil : une sauvegarde par semaine, rangée sur une clé USB ou dans votre espace en ligne.</p>
+      ${/^https?:$/.test(location.protocol) ? '<p class="muted">Sans Internet sur un ordinateur : <a href="Ma-classe.html" download="Ma-classe.html">télécharger la version autonome</a> (un seul fichier, à ouvrir avec Chrome ou Edge, qui fonctionne avec un dossier de l’ordinateur).</p>' : ''}
     </section>
     <section class="set-sec danger-zone"><h2>Tout effacer</h2>
       <p class="muted">Supprime définitivement toutes les données de l’application dans ce navigateur.</p>
@@ -1801,7 +1809,7 @@ async function exportBackup() {
   try {
     await flushSaves();
     toast('Préparation de la sauvegarde…', true);
-    const JSZip = getZip();
+    const JSZip = await getZip();
     const zip = new JSZip();
     const files = await DB.all('files');
     const data = { app: 'classe-maternelle', version: 5, exportedAt: new Date().toISOString(), settings: S.settings, ateliers: S.ateliers, journaux: S.journaux, rotations: S.rotations, plannings: S.plannings, dossiers: S.dossiers, documents: S.documents, sequences: S.sequences, planches: S.planches, programmations: S.programmations, progressions: S.progressions, plans: S.plans, eleves: S.eleves, etiquettes: S.etq, files: files.map((f) => ({ id: f.id, name: f.name, type: f.type })) };
@@ -1830,7 +1838,7 @@ function askChoice(title, text, choices) {
 }
 async function importBackup(file) {
   try {
-    const JSZip = getZip();
+    const JSZip = await getZip();
     const zip = await JSZip.loadAsync(file);
     const jf = zip.file('donnees.json');
     if (!jf) { toast('Ce fichier n’est pas une sauvegarde de l’application.'); return; }
@@ -3036,6 +3044,7 @@ const Disk = {
     await this.saveMeta(); this.state = 'granted';
   },
   async resetPaths() {
+    this.meta.synced = {}; Sync.idx = null;
     const files = await DB.all('files');
     for (const f of files) if (f.diskPath) { delete f.diskPath; await DB.put('files', f); }
     this.paths.clear(); this.meta.removals = []; this.meta.lisiblesMap = {};
@@ -3404,7 +3413,9 @@ const Graph = {
     return parts.length ? '/me/drive/root:/' + parts.map(encodeURIComponent).join('/') : '/me/drive/root';
   },
   children(path) { return this.p(path, '') + (path ? ':/children' : '/children'); },
-  async write(rel, blob) { await this.api('PUT', this.p(rel) + ':/content', blob, { type: blob.type || 'application/octet-stream' }); },
+  async write(rel, blob) { return this.api('PUT', this.p(rel) + ':/content', blob, { type: blob.type || 'application/octet-stream' }); },
+  /* étiquette de version d'un fichier (eTag) : change à chaque modification, sans télécharger le contenu */
+  async tag(rel) { try { const it = await this.api('GET', this.p(rel) + '?$select=eTag'); return (it && it.eTag) || null; } catch (e) { if (e.name === 'NotFoundError') return null; throw e; } },
   async readFile(rel) {
     const it = await this.api('GET', this.p(rel));
     if (!it || !it.file) throw this.err('NotFoundError', 'Pas un fichier');
@@ -3531,7 +3542,35 @@ async function graphAfterRedirect(res) {
 }
 /* Deux appareils sur le même OneDrive : relève régulière des changements */
 setInterval(() => { if (Disk.isGraph() && Disk.state === 'granted' && document.visibilityState === 'visible') dataSyncSoon(200); }, 90000);
-async function readIndex() { const i = await readJSON(`${DATA_DIR}/index.json`); return i && i.app === 'classe-maternelle' && i.items ? i : null; }
+const clone = (o) => JSON.parse(JSON.stringify(o));
+async function readIndex() {
+  const path = `${DATA_DIR}/index.json`; const ok = (i) => (i && i.app === 'classe-maternelle' && i.items ? i : null);
+  if (!Disk.isGraph()) return ok(await readJSON(path));
+  const tag = await Graph.tag(path); const base = Disk.meta.handle.path;
+  if (!tag) { Sync.idx = null; return null; }
+  /* index inchangé depuis la dernière lecture ou écriture : rien à télécharger */
+  if (Sync.idx && Sync.idxTag === tag && Sync.idxBase === base) return clone(Sync.idx);
+  let i;
+  try { i = JSON.parse(await (await Disk.readFile(path)).text()); }
+  catch (e) { if (e.name === 'NotAllowedError') throw e; throw new Error('index OneDrive illisible pour le moment'); }
+  i = ok(i); if (!i) return null;
+  Sync.idx = clone(i); Sync.idxTag = tag; Sync.idxBase = base;
+  return i;
+}
+/* Exécute des tâches avec quelques envois en parallèle (OneDrive par Internet : 4 à la fois) */
+async function pool(tasks, n) {
+  let i = 0;
+  const run = async () => { while (i < tasks.length) { const t = tasks[i++]; await t(); } };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(n, tasks.length)) }, run));
+}
+const syncParallel = () => (Disk.isGraph() ? 4 : 1);
+/* Documents qu'on peut dédoubler sans risque quand deux appareils les ont modifiés en même temps */
+const CONFLIT_COPIE = { journaux: 'titre', sequences: 'titre', ateliers: 'titre', plans: 'nom', rotations: 'nom', documents: 'nom' };
+const CONFLIT_NOM = { journaux: 'cahier journal', sequences: 'séquence', ateliers: 'atelier', plans: 'plan de classe', rotations: 'rotation', documents: 'document', plannings: 'planification', programmations: 'programmation', progressions: 'progression', planches: 'planche d’étiquettes', dossiers: 'dossier' };
+function itemLabel(st, it) {
+  const t = it && (it.titre || it.nom || (st === 'journaux' && it.date ? fmtLong(it.date) : '') || (st === 'plannings' && it.lundi ? 'semaine du ' + fmtDM(it.lundi) : '') || (it.periode ? 'période ' + it.periode : ''));
+  return `${CONFLIT_NOM[st] || 'élément'}${t ? ' « ' + t + ' »' : ''}`;
+}
 const emptyIndex = () => ({ app: 'classe-maternelle', version: 1, modifie: 0, items: {}, suppressions: {}, fichiers: {} });
 let dataSyncTimer = null;
 function dataSyncSoon(delay = 2500) {
@@ -3579,14 +3618,38 @@ async function dataPull(idx, mode = 'fusion') {
   try {
     const items = localItems();
     const tomb = Disk.meta.suppressions || {};
+    const seen = Disk.meta.synced || (Disk.meta.synced = {});   /* empreinte de chaque élément au dernier échange */
+    const conflits = [];
     for (const [k, m] of Object.entries(idx.items)) {
       const L = items.get(k);
-      if (L && fnv(JSON.stringify(L)) === m.h) continue;
-      if (L && mode === 'fusion' && uOf(L) >= m.u) continue;
+      const lh = L ? fnv(JSON.stringify(L)) : null;
+      if (L && lh === m.h) { seen[k] = m.h; continue; }
+      /* modifié des deux côtés depuis le dernier échange */
+      const both = mode === 'fusion' && L && seen[k] && lh !== seen[k] && m.h !== seen[k];
+      if (L && mode === 'fusion' && uOf(L) >= m.u && !both) continue;
       if (!L && tomb[k] && tomb[k] >= m.u) continue;
       const R = await readJSON(`${DATA_DIR}/${k}.json`);
       if (!R) continue;
-      await applyRemote(k, R); n++;
+      if (both) {
+        const [st] = k.split('/'); const field = CONFLIT_COPIE[st];
+        const localWins = uOf(L) >= uOf(R);
+        const older = clone(localWins ? R : L);
+        if (field) {
+          /* la version la plus ancienne est gardée à part, rien n'est perdu */
+          const copie = { ...older, id: uid(), [field]: `${older[field] || ''} (autre version)`.trim(), updatedAt: Date.now() };
+          if (copie.fileId) delete copie.fileId;
+          Sync.applying = false; await DB.put(st, copie); S[st].push(copie); Sync.applying = true;
+        }
+        conflits.push({ label: itemLabel(st, localWins ? L : R), copie: !!field });
+        if (localWins) { seen[k] = m.h; continue; }
+      }
+      await applyRemote(k, R); seen[k] = m.h; n++;
+    }
+    if (conflits.length) {
+      const c = conflits[0];
+      toast(conflits.length === 1
+        ? `${c.label[0].toUpperCase() + c.label.slice(1)} a été modifié sur deux appareils en même temps. ${c.copie ? 'La version la plus ancienne est gardée à côté, marquée « (autre version) ».' : 'La version la plus récente a été gardée.'}`
+        : `${conflits.length} éléments ont été modifiés sur deux appareils en même temps. Les versions les plus anciennes sont gardées à côté, marquées « (autre version) », quand c’est possible.`);
     }
     for (const [k, t] of Object.entries(idx.suppressions || {})) {
       if (k.startsWith('classe/') || idx.items[k]) continue;
@@ -3603,12 +3666,17 @@ async function dataPush(idx, authoritative = false) {
   let n = 0;
   const items = localItems();
   if (!Object.keys(idx.items).length) await Disk.write(`${DATA_DIR}/LISEZ-MOI.txt`, new Blob(['\ufeff' + LISEZ_MOI], { type: 'text/plain' }));
+  const seen = Disk.meta.synced || (Disk.meta.synced = {});
+  const tasks = [];
   for (const [k, it] of items) {
     const js = JSON.stringify(it); const h = fnv(js);
-    if (idx.items[k] && idx.items[k].h === h) continue;
-    await Disk.write(`${DATA_DIR}/${k}.json`, new Blob([js], { type: 'application/json' }));
-    idx.items[k] = { h, u: uOf(it) }; n++;
+    if (idx.items[k] && idx.items[k].h === h) { seen[k] = h; continue; }
+    tasks.push(async () => {
+      await Disk.write(`${DATA_DIR}/${k}.json`, new Blob([js], { type: 'application/json' }));
+      idx.items[k] = { h, u: uOf(it) }; seen[k] = h; n++;
+    });
   }
+  await pool(tasks, syncParallel());
   for (const [k, t] of Object.entries(Disk.meta.suppressions || {})) {
     if (items.has(k)) continue;
     if (idx.items[k]) { await removeQuiet(`${DATA_DIR}/${k}.json`); delete idx.items[k]; n++; }
@@ -3618,7 +3686,12 @@ async function dataPush(idx, authoritative = false) {
   const fich = {}; for (const [id, p] of Disk.paths) fich[id] = { path: p };
   const fichChanged = JSON.stringify(fich) !== JSON.stringify(idx.fichiers || {});
   idx.fichiers = fich;
-  if (n || fichChanged) { idx.modifie = Date.now(); await Disk.write(`${DATA_DIR}/index.json`, new Blob([JSON.stringify(idx)], { type: 'application/json' })); }
+  if (n || fichChanged) {
+    idx.modifie = Date.now();
+    const r = await Disk.write(`${DATA_DIR}/index.json`, new Blob([JSON.stringify(idx)], { type: 'application/json' }));
+    if (Disk.isGraph()) { Sync.idx = clone(idx); Sync.idxTag = r && r.eTag; Sync.idxBase = Disk.meta.handle.path; }
+  }
+  for (const k of Object.keys(seen)) if (!items.has(k) && !idx.items[k]) delete seen[k];
   Disk.meta.suppressions = {};
   return n;
 }
@@ -3643,13 +3716,13 @@ async function lisiblesSync() {
       try { return wordDoc('Planification de la semaine', planDocHTML(p)); } finally { S.ui.planNiv = keep; }
     } });
   }
-  if (S.planches.length) await ensureFonts();
+  if (S.planches.length) { await ensureFonts(); await ensureFontCSS(); }
   for (const pr of S.progressions) { const an = S.settings.annees.find((a) => a.id === pr.anneeId); if (an && (pr.semaines || []).length && (Object.values(pr.domaines || {}).some((D) => Object.values(D || {}).some((W) => Object.values(W || {}).some(prgCellFilled))) || Object.values(pr.basDom || {}).some((D) => Object.values(D || {}).some(prgZoneFilled)) || Object.values(pr.bas || {}).some(prgZoneFilled))) jobs.push({ k: 'progressions/' + pr.id, parts: ['Progressions', cleanName(an.nom), `Période ${cleanName(pr.periode)}.doc`], html: () => wordDoc('Progression', prgDocHTML(pr, PROGRAMME.map((d) => d.key))) }); }
   for (const pr of S.programmations) { const an = S.settings.annees.find((a) => a.id === pr.anneeId); if (an) jobs.push({ k: 'programmations/' + pr.id, parts: ['Programmation', cleanName('Programmation ' + an.nom) + '.doc'], html: () => wordDoc('Programmation annuelle', progDocHTML(pr)) }); }
   for (const pl of S.planches) jobs.push({ k: 'planches/' + pl.id, parts: ['Étiquettes', cleanName(pl.nom) + '.html'], html: () => plancheFileHTML(pl), html5: true });
   for (const job of jobs) {
     const path = uniquePath(job.parts, used, job.k);
-    const html = job.html(); const h = fnv(html); const old = map[job.k];
+    const html = await job.html(); const h = fnv(html); const old = map[job.k];
     if (!old || old.path !== path || old.h !== h) {
       await Disk.write(path, job.html5 ? new Blob([html], { type: 'text/html' }) : new Blob(['\ufeff', html], { type: 'application/msword' }));
       if (old && old.path !== path) await removeQuiet(old.path);
@@ -4333,8 +4406,23 @@ let fontCSSCache = null;
 function fontFaceCSS() {
   if (fontCSSCache !== null) return fontCSSCache;
   const st = $$('style').find((x) => x.textContent.includes('@font-face'));
-  fontCSSCache = st ? (st.textContent.match(/@font-face\{[^}]*\}/g) || []).join('\n') : '';
-  return fontCSSCache;
+  return st ? (st.textContent.match(/@font-face\{[^}]*\}/g) || []).join('\n') : '';
+}
+/* Les polices de la version publiée sont des fichiers à part : pour une page autonome,
+   on les recopie dans la page (une seule fois par session). */
+async function ensureFontCSS() {
+  if (fontCSSCache !== null) return fontCSSCache;
+  let css = fontFaceCSS();
+  const urls = [...new Set([...css.matchAll(/url\((?!data:)['"]?([^'")]+)['"]?\)/g)].map((m) => m[1]))];
+  for (const u of urls) {
+    try {
+      const b = await (await fetch(u)).blob();
+      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+      css = css.split(u).join(data);
+    } catch (e) { /* police non intégrée : la page utilisera une police de l'ordinateur */ }
+  }
+  fontCSSCache = css;
+  return css;
 }
 function plancheFileHTML(pl) {
   const o = plancheOptions(pl); const { pages, items } = etqBuild(o, plancheEleves(pl));

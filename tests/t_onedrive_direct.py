@@ -5,7 +5,7 @@ from playwright.async_api import async_playwright
 from common import *
 from donnees import CLASSE as SEED
 DRIVE = {}   # chemin minuscule -> {name, data, mtime, folder}
-LOG = {'token': [], 'put': 0, 'fail_refresh': False}
+LOG = {'token': [], 'put': 0, 'fail_refresh': False, 'dl': 0}
 def norm(p): return '/'.join(x for x in p.split('/') if x)
 def mkdirs(p):
     parts = norm(p).split('/') if norm(p) else []
@@ -18,7 +18,7 @@ def children(p):
 def item(k, v):
     d = {'name': v['name'], 'lastModifiedDateTime': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(v['mtime']))}
     if v.get('folder'): d['folder'] = {'childCount': len(children(k))}
-    else: d['file'] = {'mimeType': 'application/octet-stream'}; d['size'] = len(v['data']); d['@microsoft.graph.downloadUrl'] = 'https://dl.fake/' + U.quote(k)
+    else: d['file'] = {'mimeType': 'application/octet-stream'}; d['size'] = len(v['data']); d['@microsoft.graph.downloadUrl'] = 'https://dl.fake/' + U.quote(k); d['eTag'] = '"%s,%s"' % (k, v['mtime'])
     return d
 CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET,PUT,POST,DELETE,OPTIONS', 'Access-Control-Expose-Headers': 'Retry-After'}
 async def handle(route):
@@ -35,7 +35,7 @@ async def handle(route):
         assert f['grant_type'] != 'authorization_code' or f.get('code_verifier')
         return await route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps({'access_token': 'AT', 'expires_in': 3600, 'refresh_token': 'RT'}))
     if url.startswith('https://dl.fake/'):
-        k = U.unquote(url[len('https://dl.fake/'):])
+        k = U.unquote(url[len('https://dl.fake/'):]); LOG['dl'] += 1
         return await route.fulfill(status=200, headers=CORS, body=DRIVE[k]['data'])
     assert r.headers.get('authorization') == 'Bearer AT', r.headers
     path = U.unquote(U.urlsplit(url).path)[len('/v1.0'):]
@@ -116,6 +116,26 @@ async def main():
             await A.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await A.wait_for_timeout(4000)
             await A.goto(URL + '#journaux/jx1'); await A.wait_for_timeout(1500)
             check('modifié sur iPad' in await A.evaluate("[...document.querySelectorAll('main input')].map(i=>i.value).join(' ')"), 'ordinateur : modification faite sur l’iPad reçue')
+            # relève sans changement : seule l'étiquette de l'index est demandée, rien n'est téléchargé
+            await A.wait_for_timeout(3000); LOG['dl'] = 0; puts = LOG['put']
+            await A.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await A.wait_for_timeout(3000)
+            check(LOG['dl'] == 0 and LOG['put'] == puts, f"relève sans changement : aucun téléchargement ni envoi ({LOG['dl']} / {LOG['put'] - puts})")
+            # modification simultanée du même cahier journal sur les deux appareils
+            tb = B.locator('input[data-f=titre], input[name=titre], .j-title input').first
+            if await tb.count() == 0: tb = B.locator('main input[type=text], main input:not([type])').first
+            await tb.fill('Version iPad'); await tb.press('Tab'); await B.wait_for_timeout(5000)
+            ta = A.locator('input[data-f=titre], input[name=titre], .j-title input').first
+            if await ta.count() == 0: ta = A.locator('main input[type=text], main input:not([type])').first
+            await ta.fill('Version ordinateur'); await ta.press('Tab'); await A.wait_for_timeout(1200)
+            msg = await A.inner_text('#toast')
+            await A.wait_for_timeout(5000)
+            titres = await A.evaluate("new Promise(r=>{const q=indexedDB.open('classe-maternelle');q.onsuccess=()=>{const t=q.result.transaction('journaux').objectStore('journaux').getAll();t.onsuccess=()=>r(t.result.map(j=>j.titre))}})")
+            check('Version ordinateur' in titres and any('Version iPad' in t and 'autre version' in t for t in titres), f'modification simultanée : les deux versions gardées {titres}')
+            await A.wait_for_timeout(2500); msg = msg + ' ' + await A.inner_text('#toast')
+            check('deux appareils' in msg, 'modification simultanée : message affiché')
+            await B.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await B.wait_for_timeout(5000)
+            tB = await B.evaluate("new Promise(r=>{const q=indexedDB.open('classe-maternelle');q.onsuccess=()=>{const t=q.result.transaction('journaux').objectStore('journaux').getAll();t.onsuccess=()=>r(t.result.map(j=>j.titre))}})")
+            check('Version ordinateur' in tB and any('autre version' in t for t in tB), f'iPad : reçoit les deux versions {tB}')
             # jeton expiré puis refus du renouvellement
             await A.evaluate("(()=>{const t=JSON.parse(localStorage.getItem('mc-graph'));t.exp=0;localStorage.setItem('mc-graph',JSON.stringify(t))})()")
             LOG['fail_refresh'] = True; LOG['token'].clear()
