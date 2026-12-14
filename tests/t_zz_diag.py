@@ -19,6 +19,14 @@ async def main():
             await pg.goto(URL + '#reglages'); await pg.wait_for_timeout(1200)
             print('g-block :', await pg.locator('.g-block').count(), '| bouton :', await pg.locator('[data-act=g-login]').count(), await pg.locator('[data-act=g-login]').first.is_visible() if await pg.locator('[data-act=g-login]').count() else '-')
             print('protocole :', await pg.evaluate("location.protocol+' '+location.hostname"), '| subtle :', await pg.evaluate("!!(window.crypto&&crypto.subtle)"), '| secure :', await pg.evaluate("window.isSecureContext"))
+            CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type'}
+            async def h(route):
+                print('  requête interceptée :', route.request.method, route.request.url)
+                await route.fulfill(status=200, headers=CORS, body=b'{"ok":1}')
+            await pg.context.route('https://dl.fake/**', h)
+            for opt in ["{cache:'no-store'}", "{}", "{mode:'cors'}"]:
+                r = await pg.evaluate("async(o)=>{try{const r=await fetch('https://dl.fake/a%20b/index.json', eval('('+o+')'));return r.status+' '+(await r.text())}catch(e){return 'ERREUR '+e}}", opt)
+                print('fetch', opt, '->', r)
             await b.close()
     finally: srv.terminate()
 asyncio.run(main())
