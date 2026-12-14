@@ -39,8 +39,10 @@ async def main():
             for kid, (x, y) in [('k0', (t1['x'] + 30, t1['y'] - 25)), ('k16', (t1['x'] + 120, t1['y'] - 25))]:
                 await drag(await mid(f'[data-kid="{kid}"]'), await pg.evaluate(TOS, [x, y]), 12)
             pl = await plan(); check([s['parent'] == t1['id'] for s in pl['eleves']] == [True, True], 'deux élèves glissés à la souris, rattachés à la table')
+            avant = {s['id']: (s['x'], s['y']) for s in pl['eleves']}
             await drag(await pg.evaluate(TOS, [t1['x'] + 60, t1['y'] + 40]), await pg.evaluate(TOS, [t1['x'] + 60, t1['y'] + 10]))
-            pl = await plan(); tb = [e for e in pl['elements'] if e['id'] == t1['id']][0]; check([s['y'] for s in pl['eleves']] == [325, 325], f"les élèves suivent la table déplacée (table y={tb['y']}, élèves {[(s['y'], s['parent'] == t1['id']) for s in pl['eleves']]})")
+            pl = await plan(); tb = [e for e in pl['elements'] if e['id'] == t1['id']][0]; dy = tb['y'] - t1['y']
+            check(dy == -30 and all((s['x'], s['y']) == (avant[s['id']][0], avant[s['id']][1] + dy) for s in pl['eleves']), f"les élèves suivent la table déplacée de {dy} cm")
             if await pg.locator('[data-act=pl-unsel]').count(): await pg.click('[data-act=pl-unsel]')
             await pg.click('[data-act=pl-auto]'); await pg.wait_for_timeout(700); pl = await plan()
             check(len(pl['eleves']) > 12 and all(s['parent'] for s in pl['eleves']), f"répartition automatique ({len(pl['eleves'])} élèves à une table)")

@@ -127,9 +127,18 @@ const DB = {
       tx.onabort = () => rej(tx.error);
     });
   },
-  all(store) { return this.req(store, 'readonly', (s) => s.getAll()); },
-  get(store, id) { return this.req(store, 'readonly', (s) => s.get(id)); },
-  put(store, obj) { return this.req(store, 'readwrite', (s) => s.put(obj)); },
+  /* Les fichiers joints sont rangés en ArrayBuffer : Safari refuse les Blob dans la base en navigation
+     privée (et certaines versions d'iPad) ; ils redeviennent des Blob à la lecture. */
+  fromStore(store, r) { if (store === 'files' && r && r.buf && !r.blob) r.blob = new Blob([r.buf], { type: r.type || '' }); return r; },
+  async all(store) { const l = await this.req(store, 'readonly', (s) => s.getAll()); return store === 'files' ? l.map((r) => this.fromStore(store, r)) : l; },
+  async get(store, id) { return this.fromStore(store, await this.req(store, 'readonly', (s) => s.get(id))); },
+  async put(store, obj) {
+    if (store === 'files' && obj && obj.blob instanceof Blob) {
+      const { blob, ...rest } = obj;
+      obj = { ...rest, type: obj.type || blob.type || '', buf: await blob.arrayBuffer() };
+    }
+    return this.req(store, 'readwrite', (s) => s.put(obj));
+  },
   del(store, id) { return this.req(store, 'readwrite', (s) => s.delete(id)); },
   clear(store) { return this.req(store, 'readwrite', (s) => s.clear()); },
 };

@@ -28,7 +28,9 @@ async def handle(route):
         if '/authorize' in url:
             q = dict(U.parse_qsl(U.urlsplit(url).query))
             assert q['code_challenge_method'] == 'S256' and q['client_id'] == 'b6ffa5cf-bb51-4bc5-a5be-52c18eb373eb'
-            return await route.fulfill(status=302, headers={'Location': q['redirect_uri'] + '?code=CODE123&state=' + q['state']})
+            # retour vers l'application par une page (plus fiable qu'une redirection simulée avec le moteur de Safari)
+            dest = q['redirect_uri'] + '?code=CODE123&state=' + q['state']
+            return await route.fulfill(status=200, content_type='text/html', body=f'<!doctype html><script>location.replace({json.dumps(dest)})</script>')
         f = dict(U.parse_qsl(r.post_data or '')); LOG['token'].append(f['grant_type'])
         if f['grant_type'] == 'refresh_token' and LOG['fail_refresh']:
             return await route.fulfill(status=400, headers=CORS, content_type='application/json', body=json.dumps({'error': 'invalid_grant', 'error_description': 'AADSTS70000: expired'}))
