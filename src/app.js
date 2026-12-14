@@ -3704,7 +3704,7 @@ async function readIndex() {
   if (Sync.idx && Sync.idxTag === tag && Sync.idxBase === base) return clone(Sync.idx);
   let i;
   try { i = JSON.parse(await (await Disk.readFile(path)).text()); }
-  catch (e) { if (e.name === 'NotAllowedError') throw e; throw new Error('index OneDrive illisible pour le moment'); }
+  catch (e) { if (e.name === 'NotAllowedError') throw e; throw new Error(`index OneDrive illisible pour le moment (${e.name} : ${e.message})`); }
   i = ok(i); if (!i) return null;
   Sync.idx = clone(i); Sync.idxTag = tag; Sync.idxBase = base;
   return i;
