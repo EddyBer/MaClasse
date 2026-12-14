@@ -286,6 +286,40 @@ dialog.wide{width:min(1200px,calc(100vw - 24px));height:min(880px,calc(100vh - 2
 .pchip .chip-open{white-space:normal;max-width:none;flex:1;min-width:0;overflow-wrap:anywhere}
 .pchip .gm.sm{min-width:26px}
 .pchip{flex-wrap:wrap}
+.mt-prog{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+.mt-bar{flex:1 1 220px;height:10px;border-radius:999px;background:color-mix(in srgb,var(--ink) 10%,transparent);overflow:hidden}.mt-bar i{display:block;height:100%;background:#8DBF9F}
+.mt-seg{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.mt-seg .seg{padding:5px 14px;border-radius:999px;border:1px solid var(--line);background:var(--field);color:inherit;font:inherit;font-size:13.5px;text-decoration:none;cursor:pointer}
+.mt-seg .seg.on{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:700}
+.page-head .btn.cur{font-weight:700;pointer-events:none}
+.mt-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.mt-side{display:flex;flex-direction:column;gap:12px}
+.mt-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;align-items:start}
+.mt-card{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.mt-card h2{font-size:16px;margin:0 0 6px}
+.mt-at{display:block;font-weight:700;font-size:15.5px;text-align:left;text-decoration:none}
+.mt-enc{font-size:12px;font-weight:700}.mt-enc[data-e=atsem]{color:#B5695A}.mt-enc[data-e=enseignante]{color:#4F6AA3}.mt-enc[data-e=autonomie]{color:#4E8A66}
+[data-theme=dark] .mt-enc[data-e=atsem]{color:#F0A898}[data-theme=dark] .mt-enc[data-e=enseignante]{color:#A9C0F0}[data-theme=dark] .mt-enc[data-e=autonomie]{color:#9FD8B4}
+.mt-tags{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:5px 0 6px}.mt-tag{font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--c);color:#2E3650}
+.mt-ck{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;border:0;background:transparent;font:inherit;color:inherit;padding:6px 2px;cursor:pointer;border-radius:8px}
+.mt-ck:hover{background:var(--hover)}
+.mt-box{flex:none;width:20px;height:20px;border-radius:6px;border:2px solid color-mix(in srgb,var(--ink) 35%,transparent);background:var(--field);display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:13px;line-height:1;margin-top:1px}
+.mt-ck.on .mt-box{background:var(--primary);border-color:var(--primary)}
+.mt-ck.on .mt-lab{color:var(--ink-2)}.mt-ck.on .mt-t{text-decoration:line-through}
+.mt-lab small{display:block;color:var(--ink-2);font-size:12px;text-decoration:none}
+
+.mt-x{display:flex;align-items:center;gap:4px}.mt-x .mt-ck{flex:1}
+.mt-add{display:flex;gap:6px;margin-top:6px}.mt-add input{flex:1;min-width:0}
+.mt-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:start}
+.mt-day{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:12px 12px 8px}
+.mt-day.focus{border-color:var(--primary);box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) 35%,transparent)}
+.mt-day-h{display:flex;justify-content:space-between;align-items:baseline;font-size:16px}.mt-veille{margin:0 0 4px}
+.mt-quick{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:9px 14px;border-radius:12px;background:color-mix(in srgb,#F7E7A6 55%,var(--sheet));color:inherit;text-decoration:none;font-weight:700}
+.mt-quick.ok{background:color-mix(in srgb,#B7DFC6 45%,var(--sheet));font-weight:600}
+.mt-quick span{font-size:20px;line-height:1}
+@media (pointer:coarse){.mt-ck{padding:10px 4px}.mt-box{width:24px;height:24px}}
+@media (max-width:1000px){.mt-layout{grid-template-columns:minmax(0,1fr)}}
+#print-root .mt-pd{background:#F6F4F0;border-radius:6pt}
 .chip:has(.chip-enc){flex-wrap:wrap;row-gap:0}
 .chip:has(.chip-enc) .chip-open{flex:1 1 0;min-width:0}
 .chip-enc{order:3;flex-basis:100%;text-align:left;border:0;background:transparent;font:inherit;font-size:11px;color:var(--ink-2);padding:0 8px 3px 10px;margin-top:-2px;cursor:pointer;white-space:nowrap}
@@ -696,6 +730,7 @@ table.prg{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixe
     <a class="tab" data-route="sequences" href="#sequences">Séquences</a>
     <a class="tab" data-route="journaux" href="#journaux">Cahiers journaux</a>
     <a class="tab" data-route="planification" href="#planification">Planification</a>
+    <a class="tab" data-route="materiel" href="#materiel">Matériel</a>
     <a class="tab" data-route="rotations" href="#rotations">Rotations</a>
     <a class="tab" data-route="documentation" href="#documentation">Documentation</a>
     <a class="tab" data-route="etiquettes" href="#etiquettes">Élèves et étiquettes</a>

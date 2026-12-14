@@ -107,10 +107,10 @@ const DB = {
   open() {
     return new Promise((res, rej) => {
       if (!('indexedDB' in window)) { rej(new Error('IndexedDB indisponible')); return; }
-      const r = indexedDB.open('classe-maternelle', 7);
+      const r = indexedDB.open('classe-maternelle', 8);
       r.onupgradeneeded = () => {
         const d = r.result;
-        for (const s of ['ateliers', 'journaux', 'rotations', 'files', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' });
+        for (const s of ['ateliers', 'journaux', 'rotations', 'files', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'materiels']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' });
         if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'key' });
       };
       r.onsuccess = () => { this.db = r.result; res(); };
@@ -147,7 +147,7 @@ const DB = {
    État de l'application
    ===================================================================== */
 const S = {
-  settings: null, ateliers: [], journaux: [], rotations: [], plannings: [], dossiers: [], documents: [], sequences: [], planches: [], programmations: [], progressions: [], plans: [], eleves: [], etq: null,
+  settings: null, ateliers: [], journaux: [], rotations: [], plannings: [], dossiers: [], documents: [], sequences: [], planches: [], programmations: [], progressions: [], plans: [], materiels: [], eleves: [], etq: null,
   ui: { af: null, jq: '', rq: '' },
   ctx: {},
   onDlgClose: null,
@@ -629,6 +629,7 @@ routes.accueil = function viewAccueil() {
         ${jt ? `<a class="btn small" href="#journaux/${jt.id}">Ouvrir le cahier journal</a>` : ''}
       </div>
       ${birthdaysOn(target).length ? `<p class="bd-line">${CAKE}Anniversaire${birthdaysOn(target).length > 1 ? 's' : ''} ${target === t ? 'aujourd’hui' : 'ce jour-là'} : ${birthdaysOn(target).map((e) => `<b>${esc(e.prenom)}</b> (${nextBirthday(e, target).age} ans)`).join(', ')}.</p>` : ''}
+      ${(() => { const m = matDayTodo(target); if (!m) return ''; const lab = target === t ? 'du jour' : 'de ' + fmtShort(target).toLowerCase(); return `<a class="mt-quick${m.reste ? '' : ' ok'}" href="#materiel/${m.p.lundi}/jour/${target}">${m.reste ? `Matériel ${esc(lab)} : ${m.reste} élément${m.reste > 1 ? 's' : ''} à préparer` : `Matériel ${esc(lab)} : tout est prêt`}<span aria-hidden="true">›</span></a>`; })()}
       ${jt ? timelineHTML(jt) : `<div class="empty"><p>Le cahier journal ${target === t ? 'du jour' : 'de cette journée'} n’est pas encore prêt.</p><button class="btn primary" data-act="home-create" data-date="${target}">Préparer à partir de la journée type</button></div>`}
       <p class="next-line">${jn ? `Le cahier journal du ${esc(fmtDay(next).toLowerCase())} est prêt. <a href="#journaux/${jn.id}">L’ouvrir</a>` : `<button class="add-link" data-act="home-create" data-date="${next}">Préparer aussi le ${esc(fmtDay(next).toLowerCase())}</button>`}</p>
     </section>
@@ -1882,7 +1883,7 @@ async function backupZip(avecFichiers) {
   const JSZip = await getZip();
   const zip = new JSZip();
   const files = avecFichiers ? await DB.all('files') : [];
-  const data = { app: 'classe-maternelle', version: 5, exportedAt: new Date().toISOString(), settings: S.settings, ateliers: S.ateliers, journaux: S.journaux, rotations: S.rotations, plannings: S.plannings, dossiers: S.dossiers, documents: S.documents, sequences: S.sequences, planches: S.planches, programmations: S.programmations, progressions: S.progressions, plans: S.plans, eleves: S.eleves, etiquettes: S.etq, files: files.map((f) => ({ id: f.id, name: f.name, type: f.type })), sansFichiers: !avecFichiers };
+  const data = { app: 'classe-maternelle', version: 5, exportedAt: new Date().toISOString(), settings: S.settings, ateliers: S.ateliers, journaux: S.journaux, rotations: S.rotations, plannings: S.plannings, dossiers: S.dossiers, documents: S.documents, sequences: S.sequences, planches: S.planches, programmations: S.programmations, progressions: S.progressions, plans: S.plans, materiels: S.materiels, eleves: S.eleves, etiquettes: S.etq, files: files.map((f) => ({ id: f.id, name: f.name, type: f.type })), sansFichiers: !avecFichiers };
   zip.file('donnees.json', JSON.stringify(data));
   for (const f of files) zip.file('fichiers/' + f.id, f.blob);
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
@@ -1945,7 +1946,7 @@ async function importBackup(file) {
     if (!mode) return;
     await flushSaves();
     toast('Restauration en cours…', true);
-    if (mode === 'remplacer') { for (const st of ['ateliers', 'journaux', 'rotations', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'files']) await DB.clear(st); Disk.paths.clear(); }
+    if (mode === 'remplacer') { for (const st of ['ateliers', 'journaux', 'rotations', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'materiels', 'files']) await DB.clear(st); Disk.paths.clear(); }
     for (const fm of data.files || []) {
       const zf = zip.file('fichiers/' + fm.id);
       if (zf) { const b = await zf.async('blob'); await DB.put('files', { id: fm.id, name: fm.name, type: fm.type, blob: new Blob([b], { type: fm.type || '' }) }); }
@@ -1962,6 +1963,7 @@ async function importBackup(file) {
     for (const x of data.programmations || []) await DB.put('programmations', x);
     for (const x of data.progressions || []) await DB.put('progressions', x);
     for (const x of data.plans || []) await DB.put('plans', x);
+    for (const x of data.materiels || []) await DB.put('materiels', x);
     if (Array.isArray(data.eleves)) {
       const list = mode === 'remplacer' ? data.eleves : [...S.eleves, ...data.eleves.filter((e) => !S.eleves.some((x) => x.id === e.id))];
       await DB.put('meta', { key: 'eleves', list });
@@ -1979,7 +1981,7 @@ async function importBackup(file) {
 async function wipeAll() {
   const v = prompt('Pour tout effacer définitivement, tapez EFFACER en majuscules.');
   if (v !== 'EFFACER') { if (v !== null) toast('Rien n’a été effacé.'); return; }
-  for (const st of ['ateliers', 'journaux', 'rotations', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'files', 'meta']) await DB.clear(st);
+  for (const st of ['ateliers', 'journaux', 'rotations', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'materiels', 'files', 'meta']) await DB.clear(st);
   await Disk.load(); updateDiskBadge();
   S.settings = DEFAULT_SETTINGS();
   await saveSettings(true);
@@ -2076,6 +2078,7 @@ async function loadAll() {
   S.programmations = await DB.all('programmations');
   S.progressions = await DB.all('progressions');
   S.plans = await DB.all('plans');
+  S.materiels = await DB.all('materiels');
   S.journaux = await DB.all('journaux');
   S.rotations = await DB.all('rotations');
   for (const r of S.rotations) {
@@ -3024,7 +3027,7 @@ const joursLabel = (p, set) => [...set].sort().map((d) => fmtShort(planDayISO(p,
 function planMaterielHTML(p) {
   const list = planAteliersSemaine(p);
   if (!list.length) return '<p class="muted">Le matériel des ateliers planifiés s’affichera ici, pour préparer la semaine avec l’ATSEM.</p>';
-  return `<div class="mat-list">${list.map(({ a, niveaux, jours }) => `<div class="mat-item">
+  return `<p><a class="btn small" href="#materiel/${p.lundi}">Cocher le matériel de la semaine</a></p><div class="mat-list">${list.map(({ a, niveaux, jours }) => `<div class="mat-item">
     <div class="mat-h"><button class="add-link mat-title" data-act="pl-open" data-aid="${a.id}">${esc(a.titre)}</button><span class="muted small">${esc(niveauxLabel(niveaux))}, ${esc(joursLabel(p, jours))}</span></div>
     ${a.materiel ? `<p>${nl2br(a.materiel)}</p>` : '<p class="muted small">Matériel non renseigné dans la fiche.</p>'}</div>`).join('')}</div>`;
 }
@@ -3428,7 +3431,7 @@ async function diskClick(b) {
    JSON ; un index résume l'état. Permet de tout retrouver sur un autre
    ordinateur, et de travailler sur deux ordinateurs reliés au même dossier.
    ===================================================================== */
-const DATA_STORES = ['ateliers', 'journaux', 'rotations', 'plannings', 'sequences', 'dossiers', 'documents', 'planches', 'programmations', 'progressions', 'plans'];
+const DATA_STORES = ['ateliers', 'journaux', 'rotations', 'plannings', 'sequences', 'dossiers', 'documents', 'planches', 'programmations', 'progressions', 'plans', 'materiels'];
 const DATA_DIR = 'Données (ne pas modifier)';
 const LISEZ_MOI = `Ce dossier contient toutes les données de l’application « Ma classe » : cahiers journaux, séquences, planifications, ateliers, documentation, élèves et réglages.
 
@@ -6109,6 +6112,159 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape' && (el || s)) { S.ui.plSel = null; plDraw(p); plProps(p); }
 });
+
+/* =====================================================================
+   Matériel de la semaine : tiré des fiches des ateliers planifiés, à cocher.
+   Les coches et les ajouts sont rangés à part (une fiche par semaine, store « materiels »),
+   pour qu'une coche sur l'iPad ne gêne jamais une modification de la planification.
+   ===================================================================== */
+const matId = (lundi) => 'mat-' + lundi;
+function matRec(lundi, create) {
+  let r = S.materiels.find((x) => x.id === matId(lundi));
+  if (!r && create) { r = { id: matId(lundi), lundi, coches: {}, extras: [], createdAt: Date.now(), updatedAt: Date.now() }; S.materiels.push(r); }
+  if (r) { r.coches = r.coches || {}; r.extras = r.extras || []; }
+  return r;
+}
+/* Une ligne du champ « matériel » = un élément ; les virgules séparent aussi, sauf entre parenthèses */
+function matLines(txt) {
+  const out = [];
+  for (let l of String(txt || '').split(/\r?\n|;|•/)) {
+    l = l.replace(/^\s*[-–*·]\s*/, '').trim(); if (!l) continue;
+    let depth = 0, cur = '';
+    for (const ch of l) {
+      if (ch === '(') depth++; if (ch === ')') depth = Math.max(0, depth - 1);
+      if (ch === ',' && !depth) { if (cur.trim()) out.push(cur.trim()); cur = ''; } else cur += ch;
+    }
+    if (cur.trim()) out.push(cur.trim());
+  }
+  return out.map((x) => x[0].toUpperCase() + x.slice(1));
+}
+const matKey = (aid, line) => aid + '|' + norm(line).replace(/\s+/g, ' ').trim();
+const dayShort = (p, d) => fmtShort(planDayISO(p, d)).split(' ')[0].toLowerCase();
+/* Ateliers de la semaine, avec leurs jours, niveaux et encadrements */
+function matUses(p) {
+  const m = new Map();
+  for (const d of [...p.jours].sort((a, b) => a - b)) for (const t of p.tranches) for (const en of p.cells[pKey(t.id, d)] || []) {
+    const a = findAtelier(en.atelierId); if (!a) continue;
+    const x = m.get(a.id) || { a, uses: [] }; x.uses.push({ d, niveau: en.niveau, enc: en.encadrement || '' }); m.set(a.id, x);
+  }
+  return [...m.values()].sort((x, y) => x.uses[0].d - y.uses[0].d || x.a.titre.localeCompare(y.a.titre, 'fr'));
+}
+function matItems(p) {
+  const out = [];
+  for (const x of matUses(p)) for (const texte of matLines(x.a.materiel)) out.push({ key: matKey(x.a.id, texte), texte, a: x.a, uses: x.uses, first: x.uses[0].d });
+  return out;
+}
+const lvTag = (n) => (n === 'tous' ? 'Tous' : n);
+function matDayTodo(iso) {
+  const p = planOfWeek(mondayOf(iso)); if (!p) return null;
+  const d = parseISO(iso).getDay(); if (!(p.jours || []).includes(d)) return null;
+  const rec = matRec(p.lundi); const items = matItems(p).filter((it) => it.first === d);
+  if (!items.length) return null;
+  return { p, total: items.length, reste: items.filter((it) => !(rec && rec.coches[it.key])).length };
+}
+function matDefaultMonday() {
+  const t = todayISO(); const wd = parseISO(t).getDay();
+  return mondayOf(wd === 6 ? addDays(t, 2) : wd === 0 ? addDays(t, 1) : t);
+}
+function matBox(on, text, note, attrs) {
+  return `<button type="button" class="mt-ck${on ? ' on' : ''}" role="checkbox" aria-checked="${on}" ${attrs}><span class="mt-box" aria-hidden="true">${on ? '✓' : ''}</span><span class="mt-lab"><span class="mt-t">${text}</span>${note ? `<small>${note}</small>` : ''}</span></button>`;
+}
+const fmtDMc = (iso) => premier(parseISO(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }));
+routes.materiel = function viewMateriel() {
+  const [, l, mode, jour] = currentRoute();
+  const lundi = isISO(l) ? mondayOf(l) : matDefaultMonday();
+  if (mode === 'jour' || mode === 'atelier') S.ui.matVue = mode;
+  const vue = S.ui.matVue || 'atelier';
+  const focus = mode === 'jour' && isISO(jour) ? jour : '';
+  const p = planOfWeek(lundi); const rec = matRec(lundi);
+  const items = p ? matItems(p) : []; const extras = rec ? rec.extras : [];
+  const prev = matRec(addDays(lundi, -7)); const reports = prev ? prev.extras.filter((x) => !x.fait) : [];
+  const isOn = (k) => !!(rec && rec.coches[k]);
+  const total = items.length + extras.length; const prets = items.filter((it) => isOn(it.key)).length + extras.filter((x) => x.fait).length;
+  const last = Math.max(0, ...Object.values((rec && rec.coches) || {}), ...extras.map((x) => x.fait || 0));
+  const hide = !!S.ui.matHide;
+  const nav = (dl, txt, cur) => `<a class="btn${cur ? ' cur' : ''}" href="#materiel/${addDays(lundi, dl)}${vue === 'jour' ? '/jour' : ''}">${txt}</a>`;
+  let body;
+  if (!p) body = `<div class="empty"><p>Aucune planification pour la semaine du ${esc(fmtDM(lundi))}. Le matériel vient des ateliers planifiés.</p><a class="btn primary" href="#planification">Ouvrir la planification</a></div>`;
+  else if (!items.length && !matUses(p).length) body = '<div class="empty"><p>Aucun atelier planifié cette semaine.</p></div>';
+  else if (vue === 'atelier') {
+    const ats = matUses(p);
+    body = `<div class="mt-cards">${ats.map(({ a, uses }) => {
+      const lines = matLines(a.materiel); const encs = [...new Set(uses.map((u) => u.enc).filter(Boolean))];
+      const tags = [...new Set(uses.map((u) => `${lvTag(u.niveau)} ${dayShort(p, u.d)}`))];
+      const lis = lines.map((t) => { const k = matKey(a.id, t); return hide && isOn(k) ? '' : matBox(isOn(k), esc(t), '', `data-mk="${esc(k)}"`); }).join('');
+      const allOn = lines.length && lines.every((t) => isOn(matKey(a.id, t)));
+      if (hide && allOn) return '';
+      return `<section class="mt-card"><button class="add-link mt-at" data-act="mt-open" data-aid="${esc(a.id)}">${esc(a.titre)}</button>
+        <div class="mt-tags">${tags.map((t) => { const lv = levelOf(t.split(' ')[0]); return `<span class="mt-tag" style="--c:${esc(lv ? lv.couleur : '#DDD8CF')}">${esc(t)}</span>`; }).join('')}${encs.map((e) => `<span class="mt-enc" data-e="${e}">${esc(plEnc(e)[1])}</span>`).join('')}</div>
+        ${lines.length ? lis : `<p class="muted small">Aucun matériel noté dans la fiche. <button class="add-link" data-act="mt-open" data-aid="${esc(a.id)}">Compléter la fiche</button></p>`}</section>`;
+    }).join('')}</div>`;
+  } else {
+    const days = [...p.jours].sort((a, b) => a - b);
+    body = `<div class="mt-days">${days.map((d) => {
+      const iso = planDayISO(p, d); const its = items.filter((it) => it.first === d);
+      const lis = its.map((it) => {
+        if (hide && isOn(it.key)) return '';
+        const today = it.uses.filter((u) => u.d === d); const autres = [...new Set(it.uses.filter((u) => u.d !== d).map((u) => dayShort(p, u.d)))];
+        const encs = [...new Set(today.map((u) => u.enc).filter(Boolean))].map((e) => plEnc(e)[1]);
+        const note = [it.a.titre, [...new Set(today.map((u) => lvTag(u.niveau)))].join(', '), ...encs, autres.length ? 'aussi ' + autres.join(', ') : ''].filter(Boolean).join(' · ');
+        return matBox(isOn(it.key), esc(it.texte), esc(note), `data-mk="${esc(it.key)}"`);
+      }).join('');
+      const n = its.filter((it) => isOn(it.key)).length;
+      return `<section class="mt-day${iso === focus ? ' focus' : ''}" data-day="${iso}"><div class="mt-day-h"><b>${esc(cap(fmtDay(iso)))}</b><span class="muted small">${its.length ? `${n}/${its.length}` : ''}</span></div>
+        <p class="muted small mt-veille">à sortir la veille</p>${its.length ? lis || '<p class="muted small">Tout est prêt.</p>' : '<p class="muted small">Rien de nouveau à sortir.</p>'}</section>`;
+    }).join('')}</div>`;
+  }
+  const side = `<section class="mt-card"><h2>À acheter ou à demander</h2>
+      ${extras.map((x) => `<div class="mt-x">${matBox(!!x.fait, esc(x.texte), '', `data-mx="${esc(x.id)}"`)}<button class="icon-btn" data-act="mt-xdel" data-id="${esc(x.id)}" aria-label="Retirer ${esc(x.texte)}">${I.x}</button></div>`).join('')}
+      <form class="mt-add" data-act="mt-add"><input id="mt-new" placeholder="Ex. : gouache bleue, glaçons…" aria-label="Élément à ajouter"><button class="btn small" type="submit">Ajouter</button></form></section>
+    ${reports.length ? `<section class="mt-card"><h2>Pas encore fait la semaine dernière</h2>${reports.map((x) => matBox(false, esc(x.texte), 'semaine du ' + esc(fmtDM(prev.lundi)), `data-mp="${esc(x.id)}"`)).join('')}<p class="muted small">Cochez quand c’est fait, ou reportez-le dans cette semaine.</p><button class="btn small" data-act="mt-report">Reporter dans cette semaine</button></section>` : ''}`;
+  main.innerHTML = `
+  <header class="page-head">
+    <div><p class="crumb-top"><a href="#planification">Planification</a> › semaine du ${esc(fmtDM(lundi))}</p><h1>Matériel de la semaine</h1>
+      <p class="muted">${vue === 'jour' ? 'Ce qu’il faut sortir pour chaque jour de classe ; un même matériel n’apparaît qu’au premier jour où il sert.' : 'Le matériel noté dans chaque fiche atelier, pour les ateliers planifiés cette semaine.'}</p></div>
+    <div class="actions">${nav(-7, '‹ ' + esc(fmtDMc(addDays(lundi, -7))))}${nav(0, esc(fmtDMc(lundi)) + ' – ' + esc(fmtDMc(addDays(lundi, 4))), true)}${nav(7, esc(fmtDMc(addDays(lundi, 7))) + ' ›')}
+      ${p ? '<button class="btn primary" data-act="mt-print">Imprimer</button>' : ''}</div>
+  </header>
+  ${total ? `<div class="mt-prog"><div class="mt-bar"><i style="width:${Math.round(prets * 100 / total)}%"></i></div><b>${prets} sur ${total} prêt${prets > 1 ? 's' : ''}</b>${last ? `<span class="muted small">dernière coche : ${esc(fmtShort(toISO(new Date(last))).toLowerCase())} à ${esc(new Date(last).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }))}</span>` : ''}</div>` : ''}
+  ${p ? `<div class="mt-seg" role="group" aria-label="Affichage"><a class="seg${vue === 'atelier' ? ' on' : ''}" href="#materiel/${lundi}/atelier">Par atelier</a><a class="seg${vue === 'jour' ? ' on' : ''}" href="#materiel/${lundi}/jour">Par jour</a><button class="seg${hide ? ' on' : ''}" data-act="mt-hide" aria-pressed="${hide}">Masquer ce qui est prêt</button></div>` : ''}
+  <div class="mt-layout"><div class="mt-main">${body}</div><aside class="mt-side">${side}</aside></div>`;
+  if (focus) { const el = $(`.mt-day[data-day="${focus}"]`); if (el) setTimeout(() => el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }), 60); }
+  const save = (r) => { r.updatedAt = Date.now(); saveSoon('materiels', r); };
+  main.onclick = async (e) => {
+    const ck = e.target.closest('[data-mk],[data-mx],[data-mp]');
+    if (ck) {
+      if (ck.dataset.mk) { const r = matRec(lundi, true); if (r.coches[ck.dataset.mk]) delete r.coches[ck.dataset.mk]; else r.coches[ck.dataset.mk] = Date.now(); save(r); }
+      else if (ck.dataset.mx) { const x = rec.extras.find((y) => y.id === ck.dataset.mx); if (x) { x.fait = x.fait ? 0 : Date.now(); save(rec); } }
+      else { const x = prev.extras.find((y) => y.id === ck.dataset.mp); if (x) { x.fait = Date.now(); save(prev); } }
+      routes.materiel(); return;
+    }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    switch (b.dataset.act) {
+      case 'mt-open': openAtelier(b.dataset.aid); break;
+      case 'mt-hide': S.ui.matHide = !S.ui.matHide; routes.materiel(); break;
+      case 'mt-xdel': rec.extras = rec.extras.filter((x) => x.id !== b.dataset.id); save(rec); routes.materiel(); break;
+      case 'mt-report': { const r = matRec(lundi, true); for (const x of reports) { r.extras.push({ id: uid(), texte: x.texte, fait: 0 }); x.fait = Date.now(); } save(r); save(prev); routes.materiel(); break; }
+      case 'mt-print': printHTML(matPrintHTML(p, matRec(lundi), vue)); break;
+    }
+  };
+  main.onsubmit = (e) => {
+    if (!e.target.closest('[data-act=mt-add]')) return; e.preventDefault();
+    const v = $('#mt-new').value.trim(); if (!v) return;
+    const r = matRec(lundi, true); r.extras.push({ id: uid(), texte: v, fait: 0 }); save(r); routes.materiel(); setTimeout(() => { const i = $('#mt-new'); if (i) i.focus(); }, 0);
+  };
+  main.oninput = main.onchange = null;
+};
+function matPrintHTML(p, rec, vue) {
+  const on = (k) => !!(rec && rec.coches[k]); const box = (v) => `<span class="pa-box">${v ? '✓' : '&nbsp;'}</span>`;
+  const items = matItems(p); let rows;
+  if (vue === 'jour') rows = [...p.jours].sort((a, b) => a - b).map((d) => { const its = items.filter((it) => it.first === d); return its.length ? `<tr><td colspan="3" class="mt-pd"><b>${esc(cap(fmtDay(planDayISO(p, d))))}</b> · à sortir la veille</td></tr>${its.map((it) => `<tr><td class="pa-ck">${box(on(it.key))}</td><td>${esc(it.texte)}</td><td class="pa-mu">${esc(it.a.titre)}</td></tr>`).join('')}` : ''; }).join('');
+  else rows = matUses(p).map(({ a, uses }) => { const ls = matLines(a.materiel); return ls.length ? `<tr><td colspan="3" class="mt-pd"><b>${esc(a.titre)}</b> · ${esc([...new Set(uses.map((u) => `${lvTag(u.niveau)} ${dayShort(p, u.d)}`))].join(', '))}</td></tr>${ls.map((t) => `<tr><td class="pa-ck">${box(on(matKey(a.id, t)))}</td><td>${esc(t)}</td><td></td></tr>`).join('')}` : ''; }).join('');
+  const ex = (rec && rec.extras) || [];
+  return `<div class="pr jx">${prHead('Matériel de la semaine', 'Semaine du ' + fmtDM(p.lundi))}
+    <table class="jx-t pa-mat"><tbody>${rows}${ex.length ? `<tr><td colspan="3" class="mt-pd"><b>À acheter ou à demander</b></td></tr>${ex.map((x) => `<tr><td class="pa-ck">${box(x.fait)}</td><td>${esc(x.texte)}</td><td></td></tr>`).join('')}` : ''}</tbody></table></div>`;
+}
 
 init();
 })();

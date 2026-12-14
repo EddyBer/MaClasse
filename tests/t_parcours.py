@@ -5,7 +5,7 @@ from playwright.async_api import async_playwright
 from common import *
 
 ONGLETS = ['accueil', 'ateliers', 'programmation', 'progressions', 'sequences', 'journaux', 'planification',
-           'rotations', 'documentation', 'etiquettes', 'plan', 'reglages', 'onedrive']
+           'rotations', 'materiel', 'documentation', 'etiquettes', 'plan', 'reglages', 'onedrive']
 
 async def main():
     srv = server()
