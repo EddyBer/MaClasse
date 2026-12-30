@@ -20,6 +20,7 @@ N'y déposez ni sauvegarde, ni liste d'élèves, ni document de classe.
 | `src/shell.html` | La page : styles, polices et bibliothèques intégrées (pdf.js, docx-preview, JSZip) |
 | `build.py` | Assemble `src/` dans `dist/` : `index.html` (page publiée, légère), `assets/` (polices et bibliothèques, gardées en cache par le navigateur), `Ma-classe.html` (version autonome en un seul fichier) et `version.json` |
 | `tests/` | Tests automatiques (navigateur Chromium piloté par Playwright) et données fictives |
+| `aide/` | Page d’aide publiée sur le site (`aide/index.html`) et ses captures d’écran |
 | `.github/workflows/publier.yml` | Assemblage, tests et publication automatiques |
 
 ## Publication
@@ -46,6 +47,7 @@ pip install playwright && python -m playwright install chromium
 python tests/run_tests.py           # tous les tests
 python tests/run_tests.py t_plan.py # un seul test
 NAVIGATEUR=webkit python tests/run_tests.py   # avec le moteur de Safari (python -m playwright install webkit)
+python tests/captures_aide.py       # refait les captures de la page d’aide (classe d’exemple)
 ```
 
 Pour un usage sans Internet sur l'ordinateur, la version autonome `Ma-classe.html` (un seul fichier)

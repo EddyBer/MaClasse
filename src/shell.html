@@ -721,6 +721,7 @@ table.prg{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixe
 #toast{position:fixed;inset:auto auto 22px 50%;margin:0;transform:translate(-50%,16px);opacity:0;background:var(--ink);color:var(--sheet);border:0;padding:11px 18px;border-radius:12px;font-size:14px;max-width:min(560px,calc(100vw - 24px));transition:opacity .2s,transform .2s;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 .rail-ver{font-size:11px;opacity:.7;margin-top:4px}
+a.help-link{text-decoration:none;color:inherit}
 #upd-bar{position:fixed;z-index:90;left:50%;top:14px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:var(--sheet);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 16px;box-shadow:0 8px 24px rgba(0,0,0,.18);max-width:calc(100vw - 24px);font-size:14px}
 @media print{#upd-bar{display:none}}
 /* ---------- Calendrier : jours sans classe ---------- */
@@ -850,7 +851,7 @@ body.journee-on .sheet{margin:0;border-radius:0;border:0;padding:18px clamp(14px
     <a class="tab" data-route="etiquettes" href="#etiquettes">Élèves et étiquettes</a>
     <a class="tab" data-route="plan" href="#plan">Plan de classe</a>
     <a class="tab" data-route="reglages" href="#reglages">Réglages et sauvegarde</a>
-    <div class="rail-foot"><button class="theme-btn disk-badge" id="disk-badge" type="button" hidden></button><button class="theme-btn" id="theme-btn" type="button"></button><p id="rail-note">Vos données restent sur cet ordinateur, dans ce navigateur.</p><p class="rail-ver" id="app-ver"></p></div>
+    <div class="rail-foot"><a class="theme-btn help-link" id="help-link" href="aide/index.html" target="_blank" rel="noopener">Aide et guide</a><button class="theme-btn disk-badge" id="disk-badge" type="button" hidden></button><button class="theme-btn" id="theme-btn" type="button"></button><p id="rail-note">Vos données restent sur cet ordinateur, dans ce navigateur.</p><p class="rail-ver" id="app-ver"></p></div>
   </nav>
   <main class="sheet" id="main"><p class="muted">Ouverture de la classe…</p></main>
 </div>

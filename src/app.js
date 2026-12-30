@@ -1852,7 +1852,7 @@ routes.reglages = function viewReglages() {
   const s = S.settings;
   const inp = (k, label) => `<label class="field"><span>${esc(label)}</span><input data-s="${k}" value="${esc(s[k] || '')}"></label>`;
   main.innerHTML = `
-  <header class="page-head"><div><h1>Réglages et sauvegarde</h1><p class="muted small" id="set-ver">${esc(versionText())}</p></div></header>
+  <header class="page-head"><div><h1>Réglages et sauvegarde</h1><p class="muted small" id="set-ver">${esc(versionText())}</p></div><div class="actions"><a class="btn" href="${esc(helpURL())}" target="_blank" rel="noopener">Aide et guide d’utilisation</a></div></header>
   <div class="settings">
     <section class="set-sec" id="disk-sec">${diskSectionHTML()}</section>
     <section class="set-sec"><h2>Apparence</h2>
@@ -2170,7 +2170,9 @@ async function loadAll() {
   if (!models.length) { const m = newModel(); await DB.put('journaux', m); S.journaux.push(m); }
   S.ui.af = null; S.ctx = {};
 }
+const helpURL = () => (location.protocol === 'file:' ? 'https://eddyber.github.io/MaClasse/aide/' : 'aide/index.html');
 async function init() {
+  { const h = document.getElementById('help-link'); if (h) h.href = helpURL(); }
   $('#pr-style').textContent = '#print-root ' + PR_CSS.trim().split('\n').join('\n#print-root ');
   try { await DB.open(); }
   catch (e) {
@@ -2950,7 +2952,7 @@ routes.planification = function viewPlanification(id) {
     <h1>Planification de la semaine</h1>
     <div class="actions"><button class="btn primary" data-act="pl-new">${I.plus} Nouvelle semaine</button></div>
   </header>
-  <p class="lead muted">Placez vos ateliers jour par jour et par tranche horaire, pour chaque niveau. Un atelier absent de la bibliothèque peut être créé directement depuis la grille. « Envoyer dans les cahiers journaux » recopie ensuite tout dans les cahiers de la semaine.</p>
+  <p class="lead muted">Placez vos ateliers jour par jour et par tranche horaire, pour chaque niveau. Un atelier absent de la bibliothèque peut être créé directement depuis la grille. « Mettre à jour les cahiers journaux » recopie ensuite tout dans les cahiers de la semaine.</p>
   <div class="jr-layout">
     <aside class="jr-list" aria-label="Semaines planifiées"><div id="pl-items"></div></aside>
     <section id="pl-editor"></section>

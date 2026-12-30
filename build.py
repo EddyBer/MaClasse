@@ -7,6 +7,7 @@ Produit dans dist/ :
 - Ma-classe.html  la version autonome : un seul fichier qui contient tout, pour l'ordinateur
                   sans Internet (téléchargeable depuis « Réglages et sauvegarde ») ;
 - version.json    le numéro de version, lu par l'application pour proposer les mises à jour.
+- aide/           la page d'aide (aide/index.html) et ses captures d'écran (tests/captures_aide.py).
 
 Usage : python build.py            (version de développement)
         VERSION=2026.12.14-abc1234 DATE=14/12/2026 python build.py
@@ -53,6 +54,7 @@ def main():
     (DIST / 'Ma-classe.html').write_text(full, encoding='utf-8')
     light = split(full, assets)
     (DIST / 'index.html').write_text(light, encoding='utf-8')
+    if (ROOT / 'aide').exists(): shutil.copytree(ROOT / 'aide', DIST / 'aide')  # page d'aide et ses captures
     (DIST / 'version.json').write_text(json.dumps({'version': version or 'dev', 'date': date}, ensure_ascii=False), encoding='utf-8')
     ko = lambda p: round(p.stat().st_size / 1024)
     print(f"index.html : {ko(DIST / 'index.html')} Ko, + {len(list(assets.iterdir()))} fichiers en cache ({sum(ko(p) for p in assets.iterdir())} Ko)")
