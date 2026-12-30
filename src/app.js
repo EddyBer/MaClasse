@@ -68,6 +68,8 @@ const DEFAULT_SETTINGS = () => ({
     { code: 'GS', nom: 'Grande section', couleur: '#BBCFF4', actif: true },
   ],
   jours: [1, 2, 4, 5],
+  zone: 'B',
+  alsaceMoselle: false,
   domaines: [
     'Langage oral et écrit',
     'Activités physiques',
@@ -189,6 +191,7 @@ async function flushSaves() {
 async function saveNow(store, obj) { obj.updatedAt = Date.now(); await DB.put(store, obj); }
 let settingsTimer = null;
 function saveSettings(now) {
+  for (const k in feriesCache) delete feriesCache[k];
   clearTimeout(settingsTimer);
   S.settings.modifie = Date.now();
   const go = () => DB.put('meta', S.settings).catch(console.error);
@@ -501,6 +504,9 @@ function route() {
   const tabKey = key === 'onedrive' ? 'reglages' : key;
   $$('.tab').forEach((t) => { const on = t.dataset.route === tabKey; t.classList.toggle('active', on); if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
   main.onclick = main.oninput = main.onchange = null;
+  if (route.cleanup) { const c = route.cleanup; route.cleanup = null; try { c(); } catch (e) { console.warn(e); } }
+  document.body.classList.toggle('journee-on', key === 'journee');
+  if (key !== 'journee') S.ui.avantJournee = location.hash || '#accueil';
   fn(id ? decodeURIComponent(id) : null);
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
@@ -542,6 +548,70 @@ function nextSchoolDay(iso) {
   return addDays(iso, 1);
 }
 const isSchoolDay = (iso) => S.settings.jours.includes(parseISO(iso).getDay());
+/* =====================================================================
+   Calendrier scolaire : jours fériés calculés, vacances par zone, jours sans classe
+   ===================================================================== */
+const ZONES = { A: 'Zone A : Besançon, Bordeaux, Clermont-Ferrand, Dijon, Grenoble, Limoges, Lyon, Poitiers', B: 'Zone B : Aix-Marseille, Amiens, Lille, Nancy-Metz, Nantes, Nice, Normandie, Orléans-Tours, Reims, Rennes, Strasbourg', C: 'Zone C : Créteil, Montpellier, Paris, Toulouse, Versailles' };
+/* Calendriers officiels (arrêtés du 22 octobre 2025 et du 21 juillet 2026). Dates = premier et dernier jour sans classe. */
+const VACANCES_OFFICIELLES = {
+  2026: {
+    communes: [['toussaint', 'Vacances de la Toussaint', '2026-10-17', '2026-11-01'], ['noel', 'Vacances de Noël', '2026-12-19', '2027-01-03'], ['ascension', 'Pont de l’Ascension', '2027-05-06', '2027-05-09'], ['ete', 'Vacances d’été', '2027-07-03', '2027-08-31']],
+    A: [['hiver', 'Vacances d’hiver', '2027-02-13', '2027-02-28'], ['printemps', 'Vacances de printemps', '2027-04-10', '2027-04-25']],
+    B: [['hiver', 'Vacances d’hiver', '2027-02-20', '2027-03-07'], ['printemps', 'Vacances de printemps', '2027-04-17', '2027-05-02']],
+    C: [['hiver', 'Vacances d’hiver', '2027-02-06', '2027-02-21'], ['printemps', 'Vacances de printemps', '2027-04-03', '2027-04-18']],
+  },
+  2027: {
+    communes: [['toussaint', 'Vacances de la Toussaint', '2027-10-23', '2027-11-07'], ['noel', 'Vacances de Noël', '2027-12-18', '2028-01-02'], ['ascension', 'Pont de l’Ascension', '2028-05-25', '2028-05-28'], ['ete', 'Vacances d’été', '2028-07-05', '2028-08-31']],
+    A: [['hiver', 'Vacances d’hiver', '2028-02-19', '2028-03-05'], ['printemps', 'Vacances de printemps', '2028-04-22', '2028-05-08']],
+    B: [['hiver', 'Vacances d’hiver', '2028-02-05', '2028-02-20'], ['printemps', 'Vacances de printemps', '2028-04-08', '2028-04-23']],
+    C: [['hiver', 'Vacances d’hiver', '2028-02-12', '2028-02-27'], ['printemps', 'Vacances de printemps', '2028-04-15', '2028-05-01']],
+  },
+};
+const VAC_ORDRE = ['toussaint', 'noel', 'hiver', 'printemps', 'ascension', 'ete'];
+const VAC_NOMS = { toussaint: 'Vacances de la Toussaint', noel: 'Vacances de Noël', hiver: 'Vacances d’hiver', printemps: 'Vacances de printemps', ascension: 'Pont de l’Ascension', ete: 'Vacances d’été' };
+const anneeDebutY = (an) => +String(an.debut).slice(0, 4);
+const zoneOf = (an) => (an && ZONES[an.zone] ? an.zone : (ZONES[S.settings.zone] ? S.settings.zone : 'B'));
+function vacancesOfficielles(an) {
+  const V = VACANCES_OFFICIELLES[anneeDebutY(an)]; if (!V) return null;
+  return [...V.communes, ...V[zoneOf(an)]].map(([k, nom, debut, fin]) => ({ k, nom, debut, fin }))
+    .sort((a, b) => a.debut.localeCompare(b.debut));
+}
+/* vacances de l'année : celles saisies à la main, sinon le calendrier officiel de la zone */
+function vacancesOf(an) {
+  if (!an) return [];
+  if (Array.isArray(an.vacances)) return an.vacances.filter((v) => isISO(v.debut) && isISO(v.fin)).slice().sort((a, b) => a.debut.localeCompare(b.debut));
+  return vacancesOfficielles(an) || [];
+}
+/* Pâques (algorithme de Meeus) et jours fériés de l'année civile */
+function paques(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${y}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
+}
+var feriesCache = {};
+function feries(y) {
+  if (feriesCache[y]) return feriesCache[y];
+  const p = paques(y); const m = {};
+  [['01-01', 'Jour de l’an'], ['05-01', 'Fête du travail'], ['05-08', 'Victoire 1945'], ['07-14', 'Fête nationale'], ['08-15', 'Assomption'], ['11-01', 'Toussaint'], ['11-11', 'Armistice 1918'], ['12-25', 'Noël']].forEach(([d, n]) => { m[`${y}-${d}`] = n; });
+  m[addDays(p, 1)] = 'Lundi de Pâques'; m[addDays(p, 39)] = 'Ascension'; m[addDays(p, 50)] = 'Lundi de Pentecôte';
+  if (S.settings.alsaceMoselle) { m[addDays(p, -2)] = 'Vendredi saint'; m[`${y}-12-26`] = 'Saint-Étienne'; }
+  return (feriesCache[y] = m);
+}
+const ferieOf = (iso) => (isISO(iso) ? feries(+iso.slice(0, 4))[iso] || null : null);
+function vacanceOf(iso) { const an = anneeOf(iso) || anneeOf(addDays(iso, -70)); return vacancesOf(an).find((v) => iso >= v.debut && iso <= v.fin) || null; }
+/* autres jours sans classe propres à l'école : pont, journée pédagogique, sortie… */
+function jourOffOf(iso) { const an = anneeOf(iso); return an && Array.isArray(an.joursOff) ? an.joursOff.find((x) => isISO(x.date) && iso >= x.date && iso <= (isISO(x.fin) ? x.fin : x.date)) || null : null; }
+/* pourquoi il n'y a pas classe ce jour-là (null s'il y a classe) */
+function horsClasse(iso) {
+  const v = vacanceOf(iso); if (v) return { type: 'vacances', nom: v.nom };
+  const f = ferieOf(iso); if (f) return { type: 'ferie', nom: f + ' (férié)' };
+  const o = jourOffOf(iso); if (o) return { type: 'off', nom: o.nom || 'Pas de classe' };
+  if (!isSchoolDay(iso)) return { type: 'repos', nom: 'Pas de classe ce jour de la semaine' };
+  return null;
+}
+function nextClassDay(iso) { let d = iso; for (let i = 0; i < 120; i++) { d = addDays(d, 1); if (isClassDay(d)) return d; } return nextSchoolDay(iso); }
+const classOrNext = (iso) => (isClassDay(iso) ? iso : nextClassDay(iso));
 function cellSummary(cell) {
   const parts = [];
   const t = (cell.texte || '').trim().split('\n')[0];
@@ -580,8 +650,8 @@ function nextBirthday(e, from) {
   return null;
 }
 /* jour de classe : jour travaillé, hors vacances scolaires connues */
-function enVacances(iso) { const an = anneeOf(iso); const vac = an ? (VACANCES_CONNUES[+String(an.debut).slice(0, 4)] || []) : []; return vac.some(([a, b]) => iso >= a && iso <= b); }
-const isClassDay = (iso) => isSchoolDay(iso) && !enVacances(iso);
+const enVacances = (iso) => !!vacanceOf(iso);
+const isClassDay = (iso) => isSchoolDay(iso) && !horsClasse(iso);
 function prevClassDay(iso) { let d = iso; for (let i = 0; i < 40; i++) { d = addDays(d, -1); if (isClassDay(d)) return d; } return null; }
 function birthdaysOn(iso) { return sortedEleves().filter((e) => { const b = nextBirthday(e, iso); return b && b.date === iso; }); }
 function birthdaysPanelHTML() {
@@ -607,10 +677,10 @@ function birthdaysPanelHTML() {
 }
 routes.accueil = function viewAccueil() {
   const t = todayISO();
-  const school = isSchoolDay(t);
-  const target = school ? t : nextSchoolDay(t);
+  const school = isClassDay(t); const off = school ? null : horsClasse(t);
+  const target = school ? t : nextClassDay(t);
   const jt = journalOn(target);
-  const next = nextSchoolDay(target);
+  const next = nextClassDay(target);
   const jn = journalOn(next);
   const lv = activeLevels();
   const todo = S.ateliers.filter(isTodo).length;
@@ -620,13 +690,13 @@ routes.accueil = function viewAccueil() {
   main.innerHTML = `
   <header class="page-head home-head">
     <h1 class="date-big">${esc(fmtDay(t))}</h1>
-    ${school ? '' : '<p class="muted">Pas de classe aujourd’hui.</p>'}
+    ${school ? '' : `<p class="muted">Pas de classe aujourd’hui${off && off.type !== 'repos' ? ' : ' + esc(off.nom.replace(' (férié)', ', jour férié')) : ''}.</p>`}
   </header>
   <div class="dash">
     <section class="panel">
       <div class="panel-head">
         <h2>${target === t ? 'Au programme aujourd’hui' : 'Prochaine journée de classe : ' + esc(fmtDay(target))}</h2>
-        ${jt ? `<a class="btn small" href="#journaux/${jt.id}">Ouvrir le cahier journal</a>` : ''}
+        ${jt ? `<div class="actions"><a class="btn small primary" href="#journee/${target}" title="Le cahier du jour en grand, avec le créneau en cours">Mode journée</a><a class="btn small" href="#journaux/${jt.id}">Ouvrir le cahier journal</a></div>` : ''}
       </div>
       ${birthdaysOn(target).length ? `<p class="bd-line">${CAKE}Anniversaire${birthdaysOn(target).length > 1 ? 's' : ''} ${target === t ? 'aujourd’hui' : 'ce jour-là'} : ${birthdaysOn(target).map((e) => `<b>${esc(e.prenom)}</b> (${nextBirthday(e, target).age} ans)`).join(', ')}.</p>` : ''}
       ${(() => { const m = matDayTodo(target); if (!m) return ''; const lab = target === t ? 'du jour' : 'de ' + fmtShort(target).toLowerCase(); return `<a class="mt-quick${m.reste ? '' : ' ok'}" href="#materiel/${m.p.lundi}/jour/${target}">${m.reste ? `Matériel ${esc(lab)} : ${m.reste} élément${m.reste > 1 ? 's' : ''} à préparer` : `Matériel ${esc(lab)} : tout est prêt`}<span aria-hidden="true">›</span></a>`; })()}
@@ -1086,9 +1156,9 @@ async function createJournalFromModel(date, mode) {
 }
 function defaultNewDate() {
   let d = todayISO();
-  if (isSchoolDay(d) && !journalOn(d)) return d;
-  for (let i = 0; i < 60; i++) { d = nextSchoolDay(d); if (!journalOn(d)) return d; }
-  return nextSchoolDay(todayISO());
+  if (isClassDay(d) && !journalOn(d)) return d;
+  for (let i = 0; i < 60; i++) { d = nextClassDay(d); if (!journalOn(d)) return d; }
+  return nextClassDay(todayISO());
 }
 async function importJournals(files) {
   const list = Array.from(files);
@@ -1226,10 +1296,11 @@ function renderJournalEditor(j) {
       ${j.estModele
         ? '<h2 class="ed-date">Journée type</h2><p class="muted">Point de départ de chaque nouveau cahier journal : horaires, rituels, activités qui reviennent. Modifiez-la comme une journée normale.</p>'
         : `<h2 class="ed-date" id="ed-date-label">${esc(fmtLong(j.date))}</h2>
-           <div class="ed-meta"><label class="inline">Date <input type="date" data-jf="date" value="${esc(j.date || '')}"></label>${isFile ? `<span>Fichier : ${esc(j.fileName || '')}</span>` : ''}</div>
+           <div class="ed-meta"><label class="inline">Date <input type="date" data-jf="date" value="${esc(j.date || '')}"></label>${isFile ? `<span>Fichier : ${esc(j.fileName || '')}</span>` : ''}${(() => { const h = isISO(j.date) && horsClasse(j.date); return h ? `<span class="off-tag" title="Selon le calendrier scolaire">${esc(h.nom)}</span>` : ''; })()}</div>
            <input class="ed-theme" data-jf="titre" value="${esc(j.titre || '')}" placeholder="Thème, projet ou événement du jour (facultatif)" aria-label="Thème du jour">`}
     </div>
     <div class="actions">
+      ${j.estModele || isFile ? '' : `<a class="btn primary" href="#journee/${esc(j.date)}" title="Le cahier du jour en grand, avec le créneau en cours mis en avant">Mode journée</a>`}
       ${j.estModele ? '' : `<button class="btn" data-act="j-dup">${I.copy} Dupliquer</button>`}
       ${isFile
         ? `<button class="btn" data-act="j-replace">Remplacer le fichier</button><button class="btn primary" data-act="j-open">${j.fileKind === 'pdf' || j.fileKind === 'image' ? 'Ouvrir' : 'Ouvrir dans Word'}</button>`
@@ -1393,7 +1464,7 @@ function newJournalDialog() {
 
 /* Dialogue : dupliquer un cahier journal */
 function duplicateJournalDialog(j) {
-  const def = nextSchoolDay(j.date);
+  const def = nextClassDay(j.date);
   dlg.className = ''; dlg.style.width = '';
   dlg.innerHTML = `
   <div class="dlg-head"><h2>Dupliquer le cahier journal</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
@@ -1605,7 +1676,7 @@ const OLD_GROUP_COLORS = ['#E74C3C', '#F1C40F', '#3498DB', '#2ECC71', '#9B59B6',
 const GROUP_COLORS = ['#F5BCAE', '#F8E3A3', '#BBCFF4', '#B7DFC6', '#D9C6F0', '#F7D2B2', '#B4E2DE', '#F2C7DD'];
 function newRotation() {
   const t = todayISO();
-  const lundi = mondayOf(isSchoolDay(t) ? t : nextSchoolDay(t));
+  const lundi = mondayOf(classOrNext(t));
   const groupes = [];
   let i = 0;
   for (const l of activeLevels()) for (let g = 1; g <= 2; g++) groupes.push({ id: uid(), nom: `${l.code} – groupe ${g}`, niveau: l.code, couleur: GROUP_COLORS[i++ % GROUP_COLORS.length] });
@@ -1829,7 +1900,7 @@ routes.reglages = function viewReglages() {
   let listT = null;
   main.oninput = (e) => {
     const t = e.target;
-    if (t.dataset.s) { s[t.dataset.s] = t.value; applyBrand(); saveSettings(); }
+    if (t.dataset.s && t.type !== 'checkbox') { s[t.dataset.s] = t.value; applyBrand(); saveSettings(); }
     else if (t.dataset.an || t.dataset.anp) anneesInput(t);
     else if (t.dataset.disk) { Disk.meta.chemin = t.value; clearTimeout(Disk.ct); Disk.ct = setTimeout(() => Disk.saveMeta(), 400); }
     else if (t.dataset.lv !== undefined && t.dataset.k !== 'actif') {
@@ -1849,6 +1920,8 @@ routes.reglages = function viewReglages() {
   main.onchange = async (e) => {
     const t = e.target;
     if (t.name === 'theme') { s.theme = t.value; applyTheme(); saveSettings(); return; }
+    if (t.dataset.cal) { await calChange(t); return; }
+    if (t.dataset.s === 'alsaceMoselle') { s.alsaceMoselle = t.checked; await saveSettings(true); refreshAnneesSection(); return; }
     if (t.dataset.diskopt) { Disk.meta[t.dataset.diskopt] = t.checked; await Disk.saveMeta(); if (t.dataset.diskopt === 'lisibles') dataSyncSoon(300); return; }
     if (t.dataset.k === 'actif') {
       const n = s.niveaux[+t.dataset.lv];
@@ -1862,10 +1935,13 @@ routes.reglages = function viewReglages() {
     }
   };
   main.onclick = async (e) => {
+    const sm = e.target.closest('summary'); const det = sm && sm.parentElement.matches('[data-cal-det]') ? sm.parentElement : null;
+    if (det) { const id = det.closest('tr[data-anid]').dataset.anid; S.ui.calOpen = { ...(S.ui.calOpen || {}), [id]: !det.open }; return; }
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'backup-export') { await exportBackup(); routes.reglages(); }
     else if (b.dataset.act === 'backup-import') pickFiles((f) => importBackup(f[0]), false, '.zip');
     else if (b.dataset.act === 'wipe') wipeAll();
+    else if (calClick(b)) return;
     else if (!(await diskClick(b))) anneesClick(b);
   };
 };
@@ -2711,10 +2787,70 @@ function anneesSectionHTML() {
         <td><input type="date" data-an="debut" value="${esc(a.debut)}" aria-label="Date de début"></td>
         <td><input type="date" data-an="fin" value="${esc(a.fin)}" aria-label="Date de fin"></td>
         <td class="an-state">${cur && cur.id === a.id ? '<span class="tag">en cours</span>' : ''}${a.fin < a.debut ? '<span class="warn small">La fin est avant le début.</span>' : ''}
-          <button class="icon-btn" data-act="an-del" title="Supprimer cette année" aria-label="Supprimer l’année ${esc(a.nom)}">${I.trash}</button></td></tr>${periodesRowHTML(a)}`).join('')}</tbody>
+          <button class="icon-btn" data-act="an-del" title="Supprimer cette année" aria-label="Supprimer l’année ${esc(a.nom)}">${I.trash}</button></td></tr>${periodesRowHTML(a)}${calendrierRowHTML(a)}`).join('')}</tbody>
     </table>
-    <p class="muted small" style="margin-top:8px">Les périodes servent à ranger les séquences, cahiers journaux, planifications et rotations. Pour 2026-2027, les dates proposées suivent le calendrier officiel de la zone B (dont l’académie d’Aix-Marseille) : chaque période commence au retour des vacances. Pour les autres années, elles sont approximatives : ajustez-les. Les noms des périodes se changent dans « Listes », plus bas.</p>
-    <p style="margin-top:10px"><button class="btn small" data-act="an-add">${I.plus} Ajouter une année scolaire</button></p>`;
+    <p class="muted small" style="margin-top:8px">Les périodes servent à ranger les séquences, cahiers journaux, planifications et rotations. Les dates proposées suivent le calendrier scolaire de l’année (zone et vacances, à régler dans « Calendrier scolaire ») : chaque période commence au retour des vacances. Si le calendrier n’est pas connu, elles sont approximatives : ajustez-les. Les noms des périodes se changent dans « Listes », plus bas.</p>
+    <p style="margin-top:10px"><button class="btn small" data-act="an-add">${I.plus} Ajouter une année scolaire</button></p>
+    <label class="check" style="margin-top:12px"><input type="checkbox" data-s="alsaceMoselle" ${S.settings.alsaceMoselle ? 'checked' : ''}> École en Alsace-Moselle (Vendredi saint et 26 décembre fériés)</label>`;
+}
+/* Réglages : calendrier de chaque année (zone, vacances, jours sans classe en plus) */
+function calYearHTML(an) {
+  const t = todayISO(); const out = [];
+  let m = parseISO(an.debut); m = new Date(m.getFullYear(), m.getMonth(), 1);
+  const end = parseISO(an.fin);
+  for (let i = 0; i < 12 && m <= end; i++, m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
+    const first = toISO(m); const lead = (m.getDay() + 6) % 7; const nd = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+    let cells = '<span></span>'.repeat(lead);
+    for (let d = 1; d <= nd; d++) {
+      const iso = addDays(first, d - 1); const h = horsClasse(iso); const wd = parseISO(iso).getDay();
+      const cls = iso < an.debut || iso > an.fin ? 'out' : !h ? 'cl' : h.type === 'repos' ? (wd === 0 || wd === 6 ? 'we' : 'rp') : h.type;
+      cells += `<span class="cy-d ${cls}${iso === t ? ' now' : ''}" title="${esc(fmtShort(iso))}${h && h.type !== 'repos' ? ' : ' + esc(h.nom) : ''}">${d}</span>`;
+    }
+    out.push(`<div class="cy-m"><b>${esc(premier(m.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })))}</b><div class="cy-g"><i>L</i><i>M</i><i>M</i><i>J</i><i>V</i><i>S</i><i>D</i>${cells}</div></div>`);
+  }
+  return `<div class="cy">${out.join('')}</div><p class="cy-leg small"><span class="cy-d cl">1</span> classe <span class="cy-d vacances">1</span> vacances <span class="cy-d ferie">1</span> férié <span class="cy-d off">1</span> autre jour sans classe <span class="cy-d rp">1</span> jour sans classe de la semaine</p>`;
+}
+function classDaysCount(an) { let n = 0; for (let d = an.debut; d <= an.fin; d = addDays(d, 1)) if (isClassDay(d)) n++; return n; }
+function calendrierRowHTML(a) {
+  const off = vacancesOfficielles(a); const perso = Array.isArray(a.vacances); const vac = perso ? a.vacances : off || [];
+  const jo = Array.isArray(a.joursOff) ? a.joursOff : [];
+  const open = (S.ui.calOpen || {})[a.id];
+  return `<tr class="an-cal" data-anid="${a.id}"><td colspan="4"><details class="cal-det" data-cal-det ${open ? 'open' : ''}>
+    <summary>Calendrier scolaire : zone ${zoneOf(a)}, ${plural(classDaysCount(a), 'jour de classe', 'jours de classe')}${jo.length ? `, ${plural(jo.length, 'jour sans classe ajouté', 'jours sans classe ajoutés')}` : ''}</summary>
+    <div class="cal-body">
+      <label class="field cal-zone"><span>Zone de vacances</span><select data-cal="zone">${Object.entries(ZONES).map(([k, n]) => `<option value="${k}" ${zoneOf(a) === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <p class="muted small">${perso ? `Vacances modifiées à la main.${off ? ' <button class="add-link" data-act="cal-officiel">Revenir au calendrier officiel</button>' : ''}` : off ? 'Calendrier officiel du ministère pour cette zone. Les jours fériés sont calculés automatiquement (dont le lundi de Pâques, l’Ascension et le lundi de Pentecôte).' : '<span class="warn">Le calendrier officiel de cette année n’est pas encore connu de l’application : saisissez les vacances ci-dessous.</span>'}</p>
+      <table class="cal-vac"><thead><tr><th>Vacances</th><th>Premier jour sans classe</th><th>Dernier jour sans classe</th><th></th></tr></thead><tbody>
+        ${vac.map((v, i) => `<tr data-vi="${i}"><td><input data-cal="vnom" value="${esc(v.nom || '')}" aria-label="Nom des vacances"></td><td><input type="date" data-cal="vdebut" value="${esc(v.debut || '')}" aria-label="Premier jour sans classe"></td><td><input type="date" data-cal="vfin" value="${esc(v.fin || '')}" aria-label="Dernier jour sans classe"></td><td><button class="icon-btn" data-act="cal-vac-del" aria-label="Retirer ${esc(v.nom || 'ces vacances')}">${I.trash}</button></td></tr>`).join('')}
+      </tbody></table>
+      <button class="btn small" data-act="cal-vac-add">${I.plus} Ajouter des vacances</button>
+      <h4>Autres jours sans classe</h4>
+      <p class="muted small">Pont, journée pédagogique, fête de l’école… Ils comptent comme des jours sans classe partout dans l’application.</p>
+      ${jo.length ? `<table class="cal-vac"><thead><tr><th>Du</th><th>Au (facultatif)</th><th>Motif</th><th></th></tr></thead><tbody>${jo.map((x, i) => `<tr data-oi="${i}"><td><input type="date" data-cal="odate" value="${esc(x.date || '')}" aria-label="Date"></td><td><input type="date" data-cal="ofin" value="${esc(x.fin || '')}" aria-label="Jusqu’au"></td><td><input data-cal="onom" value="${esc(x.nom || '')}" placeholder="Motif" aria-label="Motif"></td><td><button class="icon-btn" data-act="cal-off-del" aria-label="Retirer ce jour">${I.trash}</button></td></tr>`).join('')}</tbody></table>` : ''}
+      <button class="btn small" data-act="cal-off-add">${I.plus} Ajouter un jour sans classe</button>
+      ${calYearHTML(a)}
+    </div></details></td></tr>`;
+}
+function calMaterialize(a) { if (!Array.isArray(a.vacances)) a.vacances = (vacancesOfficielles(a) || []).map((v) => ({ ...v })); return a.vacances; }
+async function calChange(t) {
+  const a = S.settings.annees.find((x) => x.id === t.closest('tr[data-anid]').dataset.anid); if (!a) return;
+  const k = t.dataset.cal; const v = t.value;
+  if (k === 'zone') { a.zone = v; if (Array.isArray(a.vacances) && vacancesOfficielles(a) && confirm('Remplacer aussi les vacances saisies à la main par le calendrier officiel de cette zone ?')) delete a.vacances; }
+  else if (k[0] === 'v') { const i = +t.closest('tr[data-vi]').dataset.vi; const L = calMaterialize(a); if (L[i]) L[i][k.slice(1)] = v; }
+  else if (k[0] === 'o') { const i = +t.closest('tr[data-oi]').dataset.oi; const L = a.joursOff || []; if (L[i]) L[i][k.slice(1)] = v; }
+  await saveSettings(true); refreshAnneesSection();
+}
+function calClick(b) {
+  const tr = b.closest('tr[data-anid]'); if (!tr) return false;
+  const a = S.settings.annees.find((x) => x.id === tr.dataset.anid); if (!a) return false;
+  const act = b.dataset.act;
+  if (act === 'cal-officiel') { if (!confirm('Revenir au calendrier officiel ? Les vacances modifiées à la main seront remplacées.')) return true; delete a.vacances; }
+  else if (act === 'cal-vac-add') calMaterialize(a).push({ k: 'autre', nom: 'Vacances', debut: '', fin: '' });
+  else if (act === 'cal-vac-del') calMaterialize(a).splice(+b.closest('tr[data-vi]').dataset.vi, 1);
+  else if (act === 'cal-off-add') (a.joursOff = a.joursOff || []).push({ date: '', fin: '', nom: '' });
+  else if (act === 'cal-off-del') a.joursOff.splice(+b.closest('tr[data-oi]').dataset.oi, 1);
+  else return false;
+  saveSettings(true).then(refreshAnneesSection); return true;
 }
 function refreshAnneesSection() { const sec = $('#annees-sec'); if (sec) sec.innerHTML = anneesSectionHTML(); applyBrand(); }
 function anneesInput(t) {
@@ -2821,7 +2957,7 @@ routes.planification = function viewPlanification(id) {
   </div>`;
   let p = id && S.plannings.find((x) => x.id === id);
   if (!p) {
-    const t = todayISO(); const lundi = mondayOf(isSchoolDay(t) ? t : nextSchoolDay(t));
+    const t = todayISO(); const lundi = mondayOf(classOrNext(t));
     p = planOfWeek(lundi) || [...S.plannings].sort((a, b) => b.lundi.localeCompare(a.lundi))[0];
   }
   S.ctx.planning = p || null;
@@ -2844,10 +2980,11 @@ function renderPlanList() {
   watchTree(box);
   box.innerHTML = treeHTML('planification', entries, { activeId: active }) || '<p class="muted" style="padding:6px 4px">Aucune semaine planifiée.</p>';
 }
-function newPlanningDialog() {
+function newPlanningDialog(lundiInit) {
   const t = todayISO();
-  let lundi = mondayOf(isSchoolDay(t) ? t : nextSchoolDay(t));
+  let lundi = mondayOf(classOrNext(t));
   for (let i = 0; i < 52 && planOfWeek(lundi); i++) lundi = addDays(lundi, 7);
+  if (isISO(lundiInit)) lundi = mondayOf(lundiInit);
   const sources = [...S.plannings].sort((a, b) => b.lundi.localeCompare(a.lundi));
   dlg.className = ''; dlg.style.width = 'min(520px, calc(100vw - 24px))';
   dlg.innerHTML = `
@@ -2927,11 +3064,11 @@ function renderPlanEditor(p) {
   <div class="pl-filter"><span class="muted">Afficher :</span>${activeLevels().map((l) => `<button class="gm" style="--c:${esc(l.couleur)}" data-act="pl-niv" data-code="${l.code}" aria-pressed="${shown.includes(l.code)}" title="${esc(l.nom)}">${esc(l.code)}</button>`).join('')}<span class="muted small">Les exports suivent ce choix.</span></div>
   <div class="cj-wrap"><table class="cj plan">
     <colgroup><col class="c-pt">${p.jours.map(() => '<col>').join('')}<col class="c-a"></colgroup>
-    <thead><tr><th><div class="th-plain">Tranche horaire</div></th>${p.jours.map((d) => `<th><div class="th-plain th-day">${esc(fmtShort(planDayISO(p, d)))}</div></th>`).join('')}<th><span class="sr">Actions</span></th></tr></thead>
+    <thead><tr><th><div class="th-plain">Tranche horaire</div></th>${p.jours.map((d) => { const h = horsClasse(planDayISO(p, d)); return `<th${h ? ' class="th-off"' : ''}><div class="th-plain th-day">${esc(fmtShort(planDayISO(p, d)))}${h ? `<small class="off-tag">${esc(h.nom)}</small>` : ''}</div></th>`; }).join('')}<th><span class="sr">Actions</span></th></tr></thead>
     <tbody>${p.tranches.map((t) => `<tr data-tid="${t.id}">
       <td class="td-h pt"><div class="pt-times"><input type="time" data-tf="debut" value="${esc(t.debut)}" aria-label="Début"><input type="time" data-tf="fin" value="${esc(t.fin)}" aria-label="Fin"></div>
         <textarea data-tf="libelle" rows="1" placeholder="Libellé" aria-label="Libellé de la tranche">${esc(t.libelle || '')}</textarea></td>
-      ${p.jours.map((d) => `<td class="pc" data-d="${d}"><div class="pc-list">${planEntriesSorted(planCell(p, t.id, d)).filter(entryVisible).map(planChip).join('')}</div><button class="add-link" data-act="pl-add">+ atelier</button></td>`).join('')}
+      ${p.jours.map((d) => `<td class="pc${horsClasse(planDayISO(p, d)) ? ' td-off' : ''}" data-d="${d}"><div class="pc-list">${planEntriesSorted(planCell(p, t.id, d)).filter(entryVisible).map(planChip).join('')}</div><button class="add-link" data-act="pl-add">+ atelier</button></td>`).join('')}
       <td class="td-a"><div class="row-tools">
         <button class="icon-btn" data-act="pt-up" title="Monter" aria-label="Monter la tranche">${I.up}</button>
         <button class="icon-btn" data-act="pt-down" title="Descendre" aria-label="Descendre la tranche">${I.down}</button>
@@ -3105,17 +3242,17 @@ async function planToJournals(p) {
   const days = p.jours.filter((d) => p.tranches.some((t) => (p.cells[pKey(t.id, d)] || []).length) || journalOn(planDayISO(p, d)));
   if (!days.length) { toast('Aucun atelier planifié cette semaine.'); return; }
   if (!confirm(`Mettre à jour les cahiers journaux de ${plural(days.length, 'jour', 'jours')} avec cette planification ?\nLes cahiers manquants seront créés à partir de la journée type. Les ateliers ajoutés à la main dans les cahiers ne sont jamais retirés.`)) return;
-  let tot = { add: 0, rm: 0, enc: 0 }, nCrees = 0; const skipped = [];
+  let tot = { add: 0, rm: 0, enc: 0 }, nCrees = 0; const skipped = [], offs = [];
   for (const d of days) {
     const date = planDayISO(p, d);
     let j = journalOn(date);
-    if (!j) { if (!p.tranches.some((t) => (p.cells[pKey(t.id, d)] || []).length)) continue; j = await createJournalFromModel(date, 'modele'); nCrees++; continue; }
+    if (!j) { if (!p.tranches.some((t) => (p.cells[pKey(t.id, d)] || []).length)) continue; if (horsClasse(date)) { offs.push(fmtShort(date)); continue; } j = await createJournalFromModel(date, 'modele'); nCrees++; continue; }
     if (j.kind === 'fichier') { skipped.push(fmtShort(date)); continue; }
     const r = prefillJournal(j, p); for (const k of ['add', 'rm', 'enc']) tot[k] += r[k];
     if (r.n) await saveNow('journaux', j);
   }
   const txt = planChangeText(tot);
-  toast(`${nCrees ? plural(nCrees, 'cahier journal créé', 'cahiers journaux créés') + ' et pré-rempli' + (nCrees > 1 ? 's' : '') : 'Cahiers journaux à jour'}${txt ? (nCrees ? ' ; autres cahiers' : '') + txt : ''}.${skipped.length ? ` Cahiers en fichier ignorés : ${skipped.join(', ')}.` : ''}`);
+  toast(`${nCrees ? plural(nCrees, 'cahier journal créé', 'cahiers journaux créés') + ' et pré-rempli' + (nCrees > 1 ? 's' : '') : 'Cahiers journaux à jour'}${txt ? (nCrees ? ' ; autres cahiers' : '') + txt : ''}.${skipped.length ? ` Cahiers en fichier ignorés : ${skipped.join(', ')}.` : ''}${offs.length ? ` Pas de cahier créé pour les jours sans classe : ${offs.join(', ')}.` : ''}`);
 }
 
 /* Export Word et PDF */
@@ -4767,6 +4904,11 @@ const PERIODES_CONNUES = { 2026: ['2026-09-01', '2026-11-02', '2027-01-04', '202
 const nextMonday = (iso) => { let d = iso; for (let i = 0; i < 7 && parseISO(d).getDay() !== 1; i++) d = addDays(d, 1); return d; };
 function defaultPeriodStarts(an, n) {
   const y = +String(an.debut).slice(0, 4);
+  if (n === 5) {
+    /* chaque période commence au premier jour de classe après les vacances de la zone */
+    const v = vacancesOf(an); const k = ['toussaint', 'noel', 'hiver', 'printemps'].map((x) => v.find((w) => w.k === x));
+    if (k.every(Boolean)) { const st = k.map((w) => { let d = addDays(w.fin, 1); for (let i = 0; i < 10 && !(isSchoolDay(d) && !ferieOf(d)); i++) d = addDays(d, 1); return d; }); if (an.debut < st[0]) return [an.debut, ...st]; }
+  }
   if (n === 5 && PERIODES_CONNUES[y] && an.debut < PERIODES_CONNUES[y][1]) return [an.debut, ...PERIODES_CONNUES[y].slice(1)];
   if (n === 5) return [an.debut, nextMonday(`${y}-11-02`), nextMonday(`${y + 1}-01-03`), nextMonday(`${y + 1}-03-01`), nextMonday(`${y + 1}-04-27`)];
   const total = Math.max(1, Math.round((parseISO(an.fin) - parseISO(an.debut)) / 864e5));
@@ -5295,8 +5437,6 @@ function seqProgLinksHTML(q) {
 /* =====================================================================
    Progressions : par période et par domaine, semaine par semaine
    ===================================================================== */
-/* Vacances connues (jours sans classe), zone B ; Toussaint et Noël sont nationales */
-const VACANCES_CONNUES = { 2026: [['2026-10-19', '2026-10-30'], ['2026-12-21', '2027-01-01'], ['2027-02-22', '2027-03-05'], ['2027-04-19', '2027-04-30']] };
 const PRG_BAS = [['comptines', 'Comptines et chansons'], ['albums', 'Albums'], ['projet', 'Projet artistique']];
 const prgOf = (anneeId, per) => S.progressions.find((x) => x.anneeId === anneeId && x.periode === per);
 function prgSchoolDays(lundi, p) {
@@ -5304,8 +5444,7 @@ function prgSchoolDays(lundi, p) {
   return out;
 }
 function prgDefaultWeeks(an, p) {
-  const vac = VACANCES_CONNUES[+String(an.debut).slice(0, 4)] || [];
-  const inVac = (d) => vac.some(([a, b]) => d >= a && d <= b);
+  const inVac = (d) => !isClassDay(d);
   const out = [];
   for (let l = mondayOf(p.debut); l <= p.fin; l = addDays(l, 7)) { const days = prgSchoolDays(l, p); if (days.length && !days.every(inVac)) out.push({ id: uid(), lundi: l }); }
   return out;
@@ -5557,7 +5696,7 @@ function prgWeekAddDialog(pr, an, p) {
   </div>
   <div class="dlg-foot"><span class="spacer"></span><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="pw-go">Ajouter</button></div>`;
   dlg.showModal(); S.onDlgClose = null; dlg.onchange = dlg.onkeydown = null;
-  const info = () => { const v = $('#pw-date').value; if (!isISO(v)) return; const l = mondayOf(v); const ex = pr.semaines.some((x) => x.lundi === l); $('#pw-info').textContent = ex ? `La semaine du ${fmtDM(l)} est déjà dans la liste.` : `Semaine du ${fmtDM(l)}${l > p.fin || addDays(l, 6) < p.debut ? ', en dehors des dates de la période' : ''}${(() => { const vac = VACANCES_CONNUES[+String(an.debut).slice(0, 4)] || []; const days = [0, 1, 2, 3, 4].map((i) => addDays(l, i)); return days.every((d) => vac.some(([a, b]) => d >= a && d <= b)) ? ', pendant les vacances scolaires' : ''; })()}.`; };
+  const info = () => { const v = $('#pw-date').value; if (!isISO(v)) return; const l = mondayOf(v); const ex = pr.semaines.some((x) => x.lundi === l); $('#pw-info').textContent = ex ? `La semaine du ${fmtDM(l)} est déjà dans la liste.` : `Semaine du ${fmtDM(l)}${l > p.fin || addDays(l, 6) < p.debut ? ', en dehors des dates de la période' : ''}${(() => { const days = [0, 1, 2, 3, 4].map((i) => addDays(l, i)); return days.every((d) => !isClassDay(d)) ? ', sans jour de classe (vacances ou fériés)' : ''; })()}.`; };
   info(); dlg.oninput = info;
   dlg.onclick = (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return;
@@ -6265,6 +6404,217 @@ function matPrintHTML(p, rec, vue) {
   return `<div class="pr jx">${prHead('Matériel de la semaine', 'Semaine du ' + fmtDM(p.lundi))}
     <table class="jx-t pa-mat"><tbody>${rows}${ex.length ? `<tr><td colspan="3" class="mt-pd"><b>À acheter ou à demander</b></td></tr>${ex.map((x) => `<tr><td class="pa-ck">${box(x.fait)}</td><td>${esc(x.texte)}</td><td></td></tr>`).join('')}` : ''}</tbody></table></div>`;
 }
+
+/* =====================================================================
+   Mode journée : le cahier du jour en grand, créneau en cours mis en avant
+   ===================================================================== */
+const hhmm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const minOf = (s) => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+function prevClassDayFrom(iso) { let d = iso; for (let i = 0; i < 120; i++) { d = addDays(d, -1); if (isClassDay(d)) return d; } return addDays(iso, -1); }
+/* bornes de chaque créneau (fin = fin saisie, sinon début du suivant) */
+function jnSlots(j) {
+  const cs = (j.creneaux || []).map((c) => ({ c, a: minOf(c.debut), b: minOf(c.fin) }));
+  cs.forEach((x, i) => { if (x.b == null || (x.a != null && x.b <= x.a)) { const n = cs.slice(i + 1).find((y) => y.a != null); x.b = n ? n.a : x.a != null ? x.a + 30 : null; } });
+  return cs;
+}
+/* état de la journée à l'heure donnée : créneau en cours, ou prochain créneau */
+function jnState(j, now) {
+  const cs = jnSlots(j); const m = now.getHours() * 60 + now.getMinutes();
+  let cur = -1, next = -1;
+  cs.forEach((x, i) => { if (x.a != null && x.b != null && x.a <= m && m < x.b && cur < 0) cur = i; });
+  if (cur < 0) next = cs.findIndex((x) => x.a != null && x.a > m);
+  return { cs, m, cur, next };
+}
+function jnCellHTML(cell) {
+  if (!cell) return '';
+  const t = String(cell.texte || '').trim();
+  const ats = (cell.ateliers || []).map((id) => findAtelier(id)).filter(Boolean);
+  return `${t ? `<p class="jn-tx">${nl2br(t)}</p>` : ''}${ats.length ? `<div class="jn-ats">${ats.map((a) => { const e = (cell.enc || {})[a.id]; const E = plEnc(e); return `<button class="jn-at" data-act="jn-at" data-id="${a.id}">${a.thumb ? `<img src="${a.thumb}" alt="">` : ''}<span><b>${esc(a.titre)}</b>${String(a.objectif || '').trim() ? `<small>${esc(String(a.objectif).trim())}</small>` : ''}${e ? `<em style="--c:${E[2]}">${esc(E[1])}</em>` : ''}</span></button>`; }).join('')}</div>` : ''}`;
+}
+function jnCreneauHTML(x, i) {
+  const c = x.c; const lv = activeLevels();
+  let body;
+  if (c.commun) body = jnCellHTML(cellOf(c, 'commun')) || '<p class="muted">—</p>';
+  else {
+    const cols = lv.map((l) => ({ l, h: jnCellHTML(cellOf(c, l.code)) })).filter((y) => y.h);
+    body = cols.length ? `<div class="jn-lv" style="--n:${cols.length}">${cols.map(({ l, h }) => `<div class="jn-lvc" style="--c:${esc(l.couleur)}"><div class="jn-lvh">${gm(l.code, 'sm')} ${esc(l.nom)}</div>${h}</div>`).join('')}</div>` : '<p class="muted">—</p>';
+  }
+  return `<section class="jn-c" data-i="${i}">
+    <div class="jn-time"><b>${esc(c.debut || '')}</b>${c.fin || x.b != null ? `<span>${esc(c.fin || '')}</span>` : ''}</div>
+    <div class="jn-body"><h2><span>${esc(c.moment || 'Sans titre')}</span><span class="jn-badge" hidden></span></h2>${body}</div>
+    <div class="jn-prog" aria-hidden="true"><i></i></div>
+  </section>`;
+}
+let jnWake = null;
+async function jnKeepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator && document.visibilityState === 'visible') { if (!jnWake) { jnWake = await navigator.wakeLock.request('screen'); jnWake.addEventListener('release', () => { jnWake = null; }); } }
+    else if (!on && jnWake) { const w = jnWake; jnWake = null; await w.release(); }
+  } catch (e) { jnWake = null; }
+}
+routes.journee = function viewJournee(iso) {
+  const t = todayISO();
+  const d = isISO(iso) ? iso : classOrNext(t);
+  const j = journalOn(d); const off = horsClasse(d);
+  const bds = birthdaysOn(d);
+  const fsOk = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+  main.innerHTML = `<div class="jn${d === t ? ' jn-today' : ''}">
+    <header class="jn-head">
+      <div class="jn-nav">
+        <button class="icon-btn jn-arrow" data-act="jn-go" data-d="${prevClassDayFrom(d)}" aria-label="Jour de classe précédent">‹</button>
+        <div><h1>${esc(fmtDay(d))}</h1>${j && j.titre ? `<p class="jn-theme">${esc(j.titre)}</p>` : ''}</div>
+        <button class="icon-btn jn-arrow" data-act="jn-go" data-d="${nextClassDay(d)}" aria-label="Jour de classe suivant">›</button>
+        ${d !== t ? `<button class="btn small" data-act="jn-go" data-d="${classOrNext(t)}">Aujourd’hui</button>` : ''}
+      </div>
+      <div class="jn-clock" id="jn-clock" aria-live="off">${hhmm(new Date())}</div>
+      <div class="jn-tools">
+        ${fsOk ? '<button class="btn small" data-act="jn-fs">Plein écran</button>' : ''}
+        ${j ? `<a class="btn small" href="#journaux/${j.id}">Modifier</a>` : ''}
+        <button class="btn small" data-act="jn-quit">Quitter</button>
+      </div>
+    </header>
+    ${off ? `<p class="jn-off">${esc(off.nom)}. <button class="add-link" data-act="jn-go" data-d="${nextClassDay(d)}">Voir le prochain jour de classe</button></p>` : ''}
+    ${bds.length ? `<p class="bd-line jn-bd">${CAKE} Anniversaire${bds.length > 1 ? 's' : ''} : ${bds.map((e) => `<b>${esc(e.prenom)}</b> (${nextBirthday(e, d).age} ans)`).join(', ')}</p>` : ''}
+    ${j ? (j.kind === 'fichier' ? `<div class="empty"><p>Le cahier de ce jour est un fichier.</p><a class="btn primary" href="#journaux/${j.id}">L’ouvrir</a></div>` : `<div class="jn-list">${jnSlots(j).map(jnCreneauHTML).join('')}</div>
+      ${String(j.materiel || '').trim() ? `<section class="jn-foot"><h3>Matériel</h3><p>${nl2br(j.materiel.trim())}</p></section>` : ''}`)
+      : `<div class="empty"><p>Pas encore de cahier journal pour ce jour.</p><button class="btn primary" data-act="jn-create">Le préparer à partir de la journée type${planFor(d) ? ' et de la planification' : ''}</button></div>`}
+  </div>`;
+  let lastCur = null;
+  const tick = (first) => {
+    const now = new Date(); const ck = $('#jn-clock'); if (!ck) return;
+    ck.textContent = hhmm(now);
+    if (!j || j.kind === 'fichier' || d !== todayISO()) return;
+    const st = jnState(j, now);
+    $$('.jn-c', main).forEach((el) => {
+      const i = +el.dataset.i; const x = st.cs[i]; const badge = $('.jn-badge', el);
+      const isCur = i === st.cur; const isNext = i === st.next; const past = x.b != null && x.b <= st.m && !isCur;
+      el.classList.toggle('now', isCur); el.classList.toggle('next', isNext); el.classList.toggle('past', past);
+      if (isCur) { const left = x.b - st.m; badge.hidden = false; badge.textContent = `En cours · encore ${left} min`; el.style.setProperty('--p', Math.round(((st.m - x.a) / Math.max(1, x.b - x.a)) * 100) + '%'); }
+      else if (isNext) { badge.hidden = false; badge.textContent = `Ensuite · dans ${x.a - st.m} min`; }
+      else badge.hidden = true;
+    });
+    const focus = st.cur >= 0 ? st.cur : st.next;
+    if (focus !== lastCur) { lastCur = focus; const el = $(`.jn-c[data-i="${focus}"]`, main); if (el && el.scrollIntoView) el.scrollIntoView({ block: first ? 'start' : 'nearest', behavior: first ? 'auto' : 'smooth' }); }
+  };
+  tick(true);
+  const timer = setInterval(() => tick(false), 15000);
+  const vis = () => { if (document.visibilityState === 'visible') { tick(false); jnKeepAwake(true); } };
+  document.addEventListener('visibilitychange', vis);
+  jnKeepAwake(true);
+  route.cleanup = () => { clearInterval(timer); document.removeEventListener('visibilitychange', vis); jnKeepAwake(false); const fe = document.fullscreenElement || document.webkitFullscreenElement; if (fe) (document.exitFullscreen || document.webkitExitFullscreen).call(document); };
+  main.onclick = async (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'jn-go') location.hash = '#journee/' + b.dataset.d;
+    else if (act === 'jn-quit') { location.hash = S.ui.avantJournee && !S.ui.avantJournee.startsWith('#journee') ? S.ui.avantJournee : '#accueil'; }
+    else if (act === 'jn-at') openAtelier(b.dataset.id);
+    else if (act === 'jn-create') { await createJournalFromModel(d, 'modele'); routes.journee(d); }
+    else if (act === 'jn-fs') {
+      const el = document.documentElement; const fe = document.fullscreenElement || document.webkitFullscreenElement;
+      try { if (fe) await (document.exitFullscreen || document.webkitExitFullscreen).call(document); else await (el.requestFullscreen || el.webkitRequestFullscreen).call(el); } catch (err) { toast('Le plein écran n’est pas disponible ici : ajoutez l’application à l’écran d’accueil de l’iPad.'); }
+    }
+  };
+};
+
+/* =====================================================================
+   Vue période : les semaines d'une période sur un écran
+   ===================================================================== */
+const seqCol = (q) => domCol((PROGRAMME.find((d) => pgDomMatches(d, q.domaine)) || {}).key);
+function planAtelierIds(p) { const ids = new Set(); if (!p) return ids; for (const t of p.tranches || []) for (const d of p.jours || []) for (const en of p.cells[pKey(t.id, d)] || []) if (findAtelier(en.atelierId)) ids.add(en.atelierId); return ids; }
+function planCount(p) { let n = 0; if (!p) return 0; for (const t of p.tranches || []) for (const d of p.jours || []) n += (p.cells[pKey(t.id, d)] || []).filter((en) => findAtelier(en.atelierId)).length; return n; }
+function periodeWeeks(an, p) {
+  const out = [];
+  for (let l = mondayOf(p.debut); l <= p.fin; l = addDays(l, 7)) {
+    const all = [0, 1, 2, 3, 4, 5].map((i) => addDays(l, i)).filter((d) => d >= p.debut && d <= p.fin && d >= an.debut && d <= an.fin && isSchoolDay(d));
+    const days = all.filter(isClassDay);
+    const offs = all.filter((d) => !isClassDay(d)).map((d) => ({ d, h: horsClasse(d) }));
+    out.push({ lundi: l, days, offs, vac: !days.length ? (offs[0] && offs[0].h ? offs[0].h.nom : 'Pas de classe') : null });
+  }
+  out.forEach((w, i) => { w.suite = !!(w.vac && i && out[i - 1].vac === w.vac); });
+  return out;
+}
+function periodeData(an, p) {
+  const weeks = periodeWeeks(an, p);
+  const pr = prgOf(an.id, p.nom);
+  for (const w of weeks) {
+    w.plan = planOfWeek(w.lundi); w.n = planCount(w.plan); w.ids = planAtelierIds(w.plan);
+    w.jours = w.days.map((d) => ({ d, j: journalOn(d) }));
+    const pw = pr && (pr.semaines || []).find((x) => x.lundi === w.lundi);
+    w.doms = pw ? PROGRAMME.filter((d) => Object.values(((pr.domaines || {})[d.key] || {})[pw.id] || {}).some(prgCellFilled)) : [];
+  }
+  const cls = weeks.filter((w) => !w.vac);
+  const seqs = S.sequences.filter((q) => ((q.periodes || []).includes(p.nom) && (!(q.annees || []).length || q.annees.includes(an.id)))
+    || cls.some((w) => (q.seances || []).some((s) => (s.ateliers || []).some((en) => w.ids.has(en.atelierId)))));
+  const rows = seqs.map((q) => {
+    const cells = weeks.map((w) => { if (w.vac) return null; const nums = []; (q.seances || []).forEach((s, i) => { if ((s.ateliers || []).some((en) => w.ids.has(en.atelierId))) nums.push(i + 1); }); return nums; });
+    return { q, cells, planned: cells.some((c) => c && c.length) };
+  }).sort((a, b) => (b.planned - a.planned) || a.q.titre.localeCompare(b.q.titre, 'fr'));
+  const t = todayISO();
+  const gaps = {
+    plan: cls.filter((w) => !w.n).length,
+    jour: cls.reduce((s, w) => s + w.jours.filter((x) => !x.j && x.d >= t).length, 0),
+    prg: cls.filter((w) => !w.doms.length).length,
+    seq: rows.filter((r) => !r.planned).length,
+  };
+  return { weeks, rows, gaps, pr };
+}
+function periodeCourante(an) {
+  const pers = periodesOf(an); const d = classOrNext(todayISO());
+  return (pers.find((p) => p.debut <= d && d <= p.fin) || pers[0] || {}).nom;
+}
+routes.periode = function viewPeriode() {
+  const [, aid, per] = currentRoute();
+  const st = (S.ui.per = S.ui.per || {});
+  const an = S.settings.annees.find((a) => a.id === (aid ? decodeURIComponent(aid) : st.an)) || anneeOf(classOrNext(todayISO())) || anneeCourante();
+  if (!an) { main.innerHTML = '<header class="page-head"><h1>Période</h1></header><div class="empty"><p>Définissez d’abord une année scolaire dans « Réglages et sauvegarde ».</p></div>'; return; }
+  const pers = periodesOf(an);
+  let pn = per ? decodeURIComponent(per) : st.an === an.id ? st.per : null;
+  if (!pers.some((x) => x.nom === pn)) pn = (anneeOf(todayISO()) === an || anneeOf(classOrNext(todayISO())) === an) ? periodeCourante(an) : (pers[0] || {}).nom;
+  st.an = an.id; st.per = pn;
+  const p = pers.find((x) => x.nom === pn); if (!p) { main.innerHTML = '<div class="empty"><p>Aucune période définie.</p></div>'; return; }
+  const pi = pers.indexOf(p);
+  const { weeks, rows, gaps } = periodeData(an, p);
+  const t = todayISO(); const curW = mondayOf(t);
+  const cls = weeks.filter((w) => !w.vac); const nDays = cls.reduce((s, w) => s + w.days.length, 0);
+  const href = (a, n) => `#periode/${encodeURIComponent(a.id)}/${encodeURIComponent(n)}`;
+  const gap = (n, one, many, ok) => `<span class="pv-gap${n ? '' : ' ok'}">${n ? plural(n, one, many) : '✓ ' + ok}</span>`;
+  let wi = 0;
+  const head = weeks.map((w) => w.suite ? '' : w.vac ? `<th class="pv-vac" rowspan="${4 + Math.max(1, rows.length)}"><span>${esc(w.vac)}</span></th>`
+    : `<th class="pv-wk${w.lundi === curW ? ' cur' : ''}"><b>S${++wi}</b><span>${esc(fmtDMc(w.days[0]))}${w.days.length > 1 ? ' – ' + esc(fmtDMc(w.days[w.days.length - 1])) : ''}</span><small>${plural(w.days.length, 'jour', 'jours')}</small>${w.offs.filter((o) => o.h && o.h.type !== 'repos').map((o) => `<small class="off-tag" title="${esc(o.h.nom)}">${esc(fmtShort(o.d).split(' ')[0])} : ${esc(o.h.nom.replace(' (férié)', ''))}</small>`).join('')}</th>`).join('');
+  const rowCells = (fn) => weeks.map((w) => (w.vac ? '' : `<td class="${w.lundi === curW ? 'cur' : ''}">${fn(w)}</td>`)).join('');
+  main.innerHTML = `
+  <header class="page-head">
+    <h1>Période</h1>
+    <div class="actions">
+      <select id="pv-an" aria-label="Année scolaire">${anneesTriees().map((a) => `<option value="${a.id}" ${a.id === an.id ? 'selected' : ''}>${esc(a.nom)}</option>`).join('')}</select>
+      <button class="btn small" data-act="pv-print">Imprimer</button>
+    </div>
+  </header>
+  <div class="pv-pers chip-row" role="group" aria-label="Période">${pi > 0 ? `<a class="icon-btn" href="${href(an, pers[pi - 1].nom)}" aria-label="Période précédente">‹</a>` : ''}${pers.map((x) => `<a class="toggle" href="${href(an, x.nom)}" aria-pressed="${x.nom === p.nom}">${esc(x.nom)}</a>`).join('')}${pi < pers.length - 1 ? `<a class="icon-btn" href="${href(an, pers[pi + 1].nom)}" aria-label="Période suivante">›</a>` : ''}</div>
+  <p class="lead muted">Du ${esc(fmtLong(p.debut).toLowerCase())} au ${esc(fmtLong(p.fin).toLowerCase())} : ${plural(cls.length, 'semaine de classe', 'semaines de classe')}, ${plural(nDays, 'jour de classe', 'jours de classe')}.</p>
+  <div class="pv-gaps"><span class="muted">À prévoir :</span>${gap(gaps.plan, 'semaine sans planification', 'semaines sans planification', 'toutes les semaines sont planifiées')}${gap(gaps.jour, 'cahier journal à préparer', 'cahiers journaux à préparer', 'cahiers journaux prêts')}${gap(gaps.prg, 'semaine vide dans les progressions', 'semaines vides dans les progressions', 'progressions remplies')}${gap(gaps.seq, 'séquence de la période jamais planifiée', 'séquences de la période jamais planifiées', 'séquences planifiées')}</div>
+  <div class="pv-wrap"><table class="pv" id="pv-table">
+    <thead><tr><th class="pv-rh"></th>${head}</tr></thead>
+    <tbody>
+      <tr><th class="pv-rh">Planification</th>${rowCells((w) => w.n ? `<a class="pv-plan" href="#planification/${w.plan.id}"><b>${w.n}</b> atelier${w.n > 1 ? 's' : ''}${w.plan.titre ? `<small>${esc(w.plan.titre)}</small>` : ''}</a>` : `<button class="pv-hole" data-act="pv-plan" data-l="${w.lundi}">${w.plan ? 'Grille vide' : 'À planifier'}</button>`)}</tr>
+      <tr><th class="pv-rh">Cahiers journaux</th>${rowCells((w) => `<div class="pv-days">${[...w.jours, ...w.offs.filter((o) => o.h && o.h.type !== 'repos').map((o) => ({ d: o.d, off: o.h }))].sort((x, y) => x.d.localeCompare(y.d)).map(({ d, j, off }) => off ? `<span class="pv-day off" title="${esc(fmtDay(d))} : ${esc(off.nom)}">${esc(fmtShort(d).slice(0, 3))}<i>${parseISO(d).getDate()}</i></span>` : `<button class="pv-day${j ? ' on' : ''}${d === t ? ' today' : ''}${!j && d < t ? ' late' : ''}" data-act="pv-day" data-d="${d}" title="${esc(fmtDay(d))}${j ? ' : cahier prêt' : ' : pas de cahier'}">${esc(fmtShort(d).slice(0, 3))}<i>${parseISO(d).getDate()}</i></button>`).join('')}</div>`)}</tr>
+      <tr><th class="pv-rh">Progressions</th>${rowCells((w) => w.doms.length ? `<a class="pv-doms" href="#progressions" data-act="pv-prg" title="${esc(w.doms.map((d) => d.court).join(', '))}">${w.doms.map((d) => `<i style="--c:${domCol(d.key)}">${esc(d.court.slice(0, 2))}</i>`).join('')}</a>` : '<a class="pv-hole" href="#progressions" data-act="pv-prg">Vide</a>')}</tr>
+      <tr class="pv-sep"><th class="pv-rh">Séquences</th>${rowCells(() => '')}</tr>
+      ${rows.length ? rows.map((r) => `<tr class="pv-seq"><th class="pv-rh"><a href="#sequences/${r.q.id}" style="--c:${seqCol(r.q)}">${esc(r.q.titre)}</a>${r.planned ? '' : '<small class="pv-warn">jamais planifiée</small>'}</th>${weeks.map((w, i) => (w.vac ? '' : `<td class="${w.lundi === curW ? 'cur' : ''}">${r.cells[i] && r.cells[i].length ? `<span class="pv-bar" style="--c:${seqCol(r.q)}" title="Séance${r.cells[i].length > 1 ? 's' : ''} ${r.cells[i].join(', ')}">S. ${r.cells[i].join(', ')}</span>` : ''}</td>`)).join('')}</tr>`).join('')
+        : `<tr><th class="pv-rh"></th><td colspan="${cls.length}" class="muted">Aucune séquence rattachée à cette période. Rattachez-les dans l’onglet Séquences (champ « Périodes »).</td></tr>`}
+    </tbody>
+  </table></div>
+  <p class="muted small">Une séquence apparaît dans une semaine dès qu’un atelier d’une de ses séances y est planifié. Les jours fériés, les vacances et les jours sans classe viennent du calendrier scolaire (Réglages).</p>`;
+  main.onchange = (e) => { if (e.target.id === 'pv-an') location.hash = '#periode/' + encodeURIComponent(e.target.value); };
+  main.onclick = async (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'pv-plan') { e.preventDefault(); const ex = planOfWeek(b.dataset.l); if (ex) { location.hash = '#planification/' + ex.id; return; } newPlanningDialog(b.dataset.l); }
+    else if (act === 'pv-day') { const j = journalOn(b.dataset.d); if (j) location.hash = '#journaux/' + j.id; else if (confirm(`Préparer le cahier journal du ${fmtDay(b.dataset.d).toLowerCase()} à partir de la journée type${planFor(b.dataset.d) ? ' et de la planification' : ''} ?`)) { const nj = await createJournalFromModel(b.dataset.d, 'modele'); location.hash = '#journaux/' + nj.id; } }
+    else if (act === 'pv-prg') { S.ui.prg = { ...(S.ui.prg || {}), an: an.id, per: p.nom }; }
+    else if (act === 'pv-print') printHTML(`<div class="pr pv-pr">${prHead('Période ' + p.nom, `${an.nom} · du ${fmtDM(p.debut)} au ${fmtDM(p.fin)}`)}${$('#pv-table').outerHTML}</div>`);
+  };
+};
 
 init();
 })();
