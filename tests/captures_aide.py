@@ -222,6 +222,10 @@ async def main():
               for (const e of p.elements){ e.rot=0; if(e.k==='table'){ [e.x,e.y]=tp[t++]; } else if(pos[e.k]){ [e.x,e.y]=pos[e.k]; } } p.eleves=[]; p.nom='Classe des étoiles'; return [p];"""])
             await pg.goto('about:blank'); await va('#plan', 1200)
             if await pg.locator('[data-act=pl-unsel]').count(): await pg.click('[data-act=pl-unsel]')
+            await pg.evaluate(IDB, ['plans', """const p=all[0]; p.taille=18; for (const e of p.elements) if (e.k==='regroupement'){ e.w=300; e.h=400; } return [p];"""]); await pg.goto('about:blank'); await va('#plan', 1200)
+            bb = await pg.locator('#pl-svg text').filter(has_text='Coin regroupement').first.bounding_box(); await pg.mouse.click(bb['x'] + 20, bb['y'] + 8); await pg.wait_for_timeout(300)
+            if await pg.locator('[data-act=pl-coin]').count(): await pg.click('[data-act=pl-coin]'); await pg.wait_for_timeout(5000)
+            if await pg.locator('[data-act=pl-unsel]').count(): await pg.click('[data-act=pl-unsel]')
             await pg.click('[data-act=pl-auto]'); await pg.wait_for_timeout(1000); await shot(pg, 'plan')
             await pg.click('[data-act=pl-pdf]'); await pg.wait_for_timeout(1200); await apercu_impression(pg, 'plan-export')
             # Réglages

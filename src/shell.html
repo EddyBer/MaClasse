@@ -985,6 +985,13 @@ button.edt-b:hover,button.edt-b:focus-visible{outline:2px solid var(--ink);outli
 .edt-plus[open]{padding-bottom:12px}
 /* impression : --u vaut 1 px sur une feuille large de 1000 px, et suit la largeur réelle de la feuille */
 .edt-feuille{container-type:inline-size}
+/* export de la planification : --v vaut 1 point × l'échelle calculée, et suit la largeur réelle de la feuille */
+.pl-f{container-type:inline-size}
+#print-root .pl-g,#print-root .pl-m{--v:1pt}
+@supports (width:1cqw){
+  #print-root .pl-g,#print-root .pl-m{--v:calc(var(--q,.196)*1cqw)}
+  @container (min-width:930px){#print-root .pl-g,#print-root .pl-m{--v:calc(var(--p,.132)*1cqw)}}
+}
 #print-root .edt-pr{--u:.66px}
 @supports (width:1cqw){
   #print-root .edt-pr{--u:calc(var(--q,.1)*1cqw)}

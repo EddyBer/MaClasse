@@ -1589,7 +1589,7 @@ const PR_CSS = `
 .jx-class{text-align:right;font-size:8.5pt;color:#6B6876}
 .jx-dot{display:inline-block;width:7pt;height:7pt;border-radius:50%;margin-left:2pt;vertical-align:middle;font-size:1pt;line-height:7pt}
 .jx .jx-t{border-collapse:separate;border-spacing:4pt;table-layout:fixed;width:100%}
-.jx-t td,.jx-t th{vertical-align:top;text-align:left;padding:5pt 8pt}
+.jx-t td,.jx-t th{vertical-align:top;text-align:left;padding:5pt 8pt;overflow-wrap:anywhere}
 .jx-h{width:82pt;color:#6B6876;font-size:8.3pt;font-weight:normal}
 .jx-h b{color:#2E3650;font-weight:600;white-space:nowrap}
 .jx-t tr{page-break-inside:avoid;break-inside:avoid}
@@ -1672,6 +1672,8 @@ function journalDocHTML(j) {
   <table class="jx-t"><thead><tr><th class="jx-h"></th>${lv.map((l) => `<th class="jx-lv"><span class="jx-pill" style="background:${esc(l.couleur)}">${esc(l.code)}</span>${esc(l.nom)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
   <table class="jx-t jx-notes"><tr><td class="jx-c"><b>Matériel à préparer</b><br>${nl2br(j.materiel || '')}</td><td class="jx-c"><b>Bilan et observations</b><br>${nl2br(j.bilan || '')}</td><td class="jx-c"><b>Pour demain</b><br>${nl2br(j.demain || '')}</td></tr></table></div>`;
 }
+/* polices chargées avant de mesurer une mise en page (au plus 2 secondes) */
+const policesPretes = (l) => Promise.race([Promise.all(l.map((f) => document.fonts.load(f))).catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
 function printHTML(html) {
   $('#print-root').innerHTML = html;
   setTimeout(() => window.print(), 50);
@@ -3189,7 +3191,7 @@ function renderPlanEditor(p) {
         await planApres(p, snap, { aids, jours, texte: 'Tranche horaire supprimée.' }); break;
       }
       case 'pl-word': await flushSaves(); exportPlanWord(p); break;
-      case 'pl-pdf': await flushSaves(); printHTML(planDocHTML(p)); toast('Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » comme imprimante.'); break;
+      case 'pl-pdf': await flushSaves(); await policesPretes(['400 12px Lexend', '600 12px Lexend', '700 12px Lexend']); printHTML(planDocHTML(p, false)); toast('Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » comme imprimante.'); break;
       case 'pl-journaux': await flushSaves(); planToJournals(p); break;
       case 'pl-dup': {
         await flushSaves();
@@ -3436,7 +3438,60 @@ async function planToJournals(p) {
 const PL_ENC = [['', 'Encadrement ?', ''], ['atsem', 'ATSEM', '#B5695A'], ['enseignante', 'Enseignante', '#4F6AA3'], ['autonomie', 'Autonomie', '#4E8A66']];
 const plEnc = (k) => PL_ENC.find((x) => x[0] === (k || '')) || PL_ENC[0];
 /* Export de la planification, style « Pastilles » : grille jours × créneaux, puis matériel à cocher */
-function planDocHTML(p) {
+/* espaces insécables devant : ; ! ? » et après « : pas de signe seul en début de ligne */
+const insec = (t) => String(t || '').replace(/ ([:;!?»]|\d+(?=$|[\s,.)]))/g, '\u00a0$1').replace(/« /g, '«\u00a0');
+/* Tailles de l'export, en points à l'échelle 1 ; f(n) rend la longueur. Grille : .pl-g, matériel : .pl-m */
+function planCSS(f, avant = '') {
+  const r = (sel, css) => sel.split(',').map((x) => `${avant}.pl-f ${x}`).join(',') + `{${css}}`;
+  return [
+    r('.pl-g .pa-tx', `font-size:${f(8.3)}`), r('.pl-g .pa-enc', `font-size:${f(7.8)}`), r('.pl-g .pa-day', `font-size:${f(10)}`),
+    r('.pl-g .pa-pill', `width:${f(15)};height:${f(15)};line-height:${f(15)};font-size:${f(6.6)}`), r('.pl-g .pa-pill.pa-tous', `width:auto;padding:0 ${f(4)};border-radius:${f(8)}`),
+    r('.pl-g .pa-e', `padding:${f(3)} ${f(6)};margin:0 0 ${f(3)} 0`), r('.pl-g .pa-e .pa-pill', `margin:${f(1)} ${f(5)} 0 0`),
+    r('.pl-g .jx-t .pa-c', `padding:${f(4)}`), r('.pl-g .jx-t td.jx-h,.pl-g .jx-t th.jx-h', `width:${f(74)};font-size:${f(8.3)};padding:${f(5)} ${f(4)}`), r('.pl-g .pa-leg', `font-size:${f(7.8)}`),
+    r('.pl-m .jx-t td', `font-size:${f(8.8)};padding:${f(5)} ${f(8)}`), r('.pl-m .pa-mat th', `font-size:${f(8.3)}`), r('.pl-m .pa-enc', `font-size:${f(8)}`),
+    r('.pl-m .jx-t td.pa-ck', `padding-left:0;padding-right:0`), r('.pl-m .pa-box', `font-size:1pt`),
+    r('.pa-enc', 'white-space:nowrap'),
+  ].join('\n');
+}
+/* feuille étroite (portrait) : pastille au-dessus du titre, marges et colonne des heures réduites */
+function planCSSEtroit(f, avant) {
+  const r = (sel, css) => `${avant}.pl-f ${sel}{${css}}`;
+  return `@container (max-width:929px){${[
+    r('.pl-g .pa-tx', `clear:left;padding-top:${f(2)}`), r('.pl-g .pa-e', `padding:${f(3)} ${f(4)};margin:0 0 ${f(3)} 0`), r('.pl-g .jx-t .pa-c', `padding:${f(2.5)}`),
+    r('.pl-g .jx-t td.jx-h', `width:${f(56)};padding:${f(4)} ${f(1)};font-size:${f(7.8)}`), r('.pl-g .jx-t th.jx-h', `width:${f(56)};padding:0 ${f(1)}`), r('.pl-g .jx-t td.jx-h b', 'white-space:normal'),
+    r('.pl-m .jx-t td', `font-size:${f(8.8)};padding:${f(4)} ${f(5)}`), r('.pl-m .jx-t td.pa-ck', 'padding-left:0;padding-right:0'), r('.pl-m .pa-mat th:last-child', 'width:17%!important'), r('.pl-m .pa-mat th', `padding-left:${f(5)};padding-right:0`),
+  ].join('')}}`;
+}
+const PL_FEUILLES = [['p', 1009, 672], ['q', 680, 995]]; /* A4 paysage et portrait, marges retirées, en px */
+/* Assemble l'export. Le texte est aussi grand que possible tant que la grille tient sur une page et qu'aucun mot n'est
+   coupé, jamais plus petit que l'échelle 1 ; une semaine vraiment trop remplie passe sur plusieurs pages, sans rétrécir. */
+function planFeuilles(grille, mat, word) {
+  const root = $('#print-root'); const Z = { g: { p: 1.1, q: 1 }, m: { p: 1, q: 1 } };
+  const page = (g, m, css) => `<div class="pr jx pl-f"><style>${css}</style><div class="pl-g"${g}>${grille}</div>${mat ? `<div style="page-break-before:always;break-before:page"></div><div class="pl-m"${m}>${mat}</div>` : ''}</div>`;
+  const fv = (n) => `calc(${n}*var(--v))`; const cssV = planCSS(fv, '#print-root ') + '\n' + planCSSEtroit(fv, '#print-root ');
+  if (!root.firstChild) { /* sinon une impression est en cours : on garde les tailles par défaut */
+    root.innerHTML = page('', '', cssV + '\n#print-root .pl-f td{overflow-wrap:normal!important}');
+    for (const [k, W, H] of PL_FEUILLES) {
+      root.style.cssText = `display:block;position:absolute;left:0;top:0;visibility:hidden;width:${W}px`;
+      for (const [n, max] of [['g', 1.5], ['m', 1.3]]) {
+        const el = $('.pl-' + n, root); if (!el) continue; const boites = $$(n === 'g' ? '.pa-tx,td.jx-h' : 'td', el).filter((b) => !/[^\s-]{17,}/.test(b.textContent)); /* un mot interminable ne fait pas rapetisser toute la page */ const lignes = $$('tbody tr', el);
+        /* pour une échelle : nombre de mots trop larges pour leur case, et nombre de pages */
+        const essai = (z) => {
+          el.style.setProperty('--v', z.toFixed(2) + 'pt'); const h = el.getBoundingClientRect().height; let pages = 1;
+          if (h > H) { const t = el.getBoundingClientRect().top; const th = $('thead', el).getBoundingClientRect().height + 12; let y = lignes[0].getBoundingClientRect().top - t; for (const l of lignes) { const lh = l.getBoundingClientRect().height + 6; if (y + lh > H) { pages++; y = th; } y += lh; } if (pages === 1) pages = 2; }
+          return [boites.filter((b) => b.scrollWidth > b.clientWidth + 1).length, pages];
+        };
+        const [m1, p1] = essai(1); let z = max; for (; z > 1; z -= 0.03) { const [mz, pz] = essai(z); if (mz <= m1 && pz <= p1) break; }
+        Z[n][k] = Math.max(1, +z.toFixed(2));
+      }
+    }
+    root.style.cssText = ''; root.innerHTML = '';
+  }
+  if (word) return page('', '', planCSS((n) => '§' + n).replace(/(\.pl-[gm])([^{]*)\{([^}]*)\}/g, (x, c, sel, css) => `${c}${sel}{${css.replace(/§([\d.]+)/g, (y, n) => (n * Z[c[4]].p).toFixed(1) + 'pt')}}`));
+  const v = (n) => ` style="--p:${(Z[n].p * 400 / 3 / 1009).toFixed(4)};--q:${(Z[n].q * 400 / 3 / 680).toFixed(4)}"`; /* 1 pt = 4/3 px, en part de la largeur */
+  return page(v('g'), v('m'), cssV);
+}
+function planDocHTML(p, word = true) {
   const shown = planLevelsShown(); const s = S.settings;
   const all = activeLevels().map((l) => l.code);
   const lvs = activeLevels().filter((l) => shown.includes(l.code));
@@ -3450,19 +3505,20 @@ function planDocHTML(p) {
   const cellOut = (list) => planEntriesSorted(list).filter(entryVisible).map((en) => {
     const a = findAtelier(en.atelierId); if (!a) return '';
     const lv = en.niveau === 'tous' ? null : levelOf(en.niveau);
-    return `<div class="pa-e" style="border-color:${mixHex(lv ? lv.couleur : TOUS, '#000000', 0.15)}">${pill(en)}<div class="pa-tx"><b>${esc(a.titre)}</b>${encHTML(en.encadrement)}</div></div>`;
+    return `<div class="pa-e" style="border-color:${mixHex(lv ? lv.couleur : TOUS, '#000000', 0.15)}">${pill(en)}<div class="pa-tx"><b>${esc(insec(a.titre))}</b>${encHTML(en.encadrement)}</div></div>`;
   }).join('');
-  const rows = p.tranches.map((t) => `<tr><td class="jx-h"><b>${esc(t.debut || '')}${t.fin ? ' – ' + esc(t.fin) : ''}</b>${t.libelle ? '<br>' + esc(t.libelle) : ''}</td>${p.jours.map((d) => `<td class="jx-c pa-c">${cellOut(planCell(p, t.id, d))}</td>`).join('')}</tr>`).join('');
+  const rows = p.tranches.map((t) => `<tr><td class="jx-h"><b>${esc(t.debut || '')}${t.fin ? ' – ' + esc(t.fin) : ''}</b>${t.libelle ? '<br>' + esc(insec(t.libelle)) : ''}</td>${p.jours.map((d) => `<td class="jx-c pa-c">${cellOut(planCell(p, t.id, d))}</td>`).join('')}</tr>`).join('');
   const usesTous = p.tranches.some((t) => p.jours.some((d) => planCell(p, t.id, d).some((en) => en.niveau === 'tous' && entryVisible(en))));
   const legend = `<p class="pa-leg">${lvs.map((l) => `<span class="pa-pill" style="background:${esc(l.couleur)}">${esc(l.code)}</span> ${esc(l.nom)}`).join(' &nbsp; ')}${usesTous ? ` &nbsp; <span class="pa-pill pa-tous" style="background:${TOUS}">Tous</span> Tous les niveaux` : ''}${encs.size ? ` &nbsp;·&nbsp; Encadrement : ${PL_ENC.filter((e) => encs.has(e[0])).map((e) => `<span style="color:${e[2]}">${esc(e[1])}</span>`).join(' · ')}` : ''}</p>`;
   const mats = planAteliersSemaine(p);
-  const matPage = mats.length ? `<div style="page-break-before:always;break-before:page"></div>${head('Matériel de la semaine', 'Semaine du ' + fmtDM(p.lundi) + ' · à cocher en préparant')}
+  const matPage = mats.length ? `${head('Matériel de la semaine', 'Semaine du ' + fmtDM(p.lundi) + ' · à cocher en préparant')}
     <table class="jx-t pa-mat"><thead><tr><th class="pa-ck"></th><th style="width:24%">Atelier</th><th style="width:20%">Niveaux et jours</th><th>Matériel</th>${mats.some((m) => m.encs.size) ? '<th style="width:13%">Encadrement</th>' : ''}</tr></thead>
-    <tbody>${mats.map((m) => `<tr><td class="pa-ck"><span class="pa-box">&nbsp;</span></td><td><b>${esc(m.a.titre)}</b></td><td class="pa-mu">${esc(niveauxLabel(m.niveaux))}<br>${esc(joursLabel(p, m.jours))}</td><td>${nl2br(m.a.materiel || '')}</td>${mats.some((x) => x.encs.size) ? `<td>${[...m.encs].map((k) => plEnc(k)).filter((e) => e[0]).map((e) => `<span class="pa-enc" style="color:${e[2]}">${esc(e[1])}</span>`).join('<br>')}</td>` : ''}</tr>`).join('')}</tbody></table>
+    <tbody>${mats.map((m) => `<tr><td class="pa-ck"><span class="pa-box">&nbsp;</span></td><td><b>${esc(insec(m.a.titre))}</b></td><td class="pa-mu">${esc(niveauxLabel(m.niveaux))}<br>${esc(joursLabel(p, m.jours))}</td><td>${nl2br(insec(m.a.materiel || ''))}</td>${mats.some((x) => x.encs.size) ? `<td>${[...m.encs].map((k) => plEnc(k)).filter((e) => e[0]).map((e) => `<span class="pa-enc" style="color:${e[2]}">${esc(e[1])}</span>`).join('<br>')}</td>` : ''}</tr>`).join('')}</tbody></table>
     <table class="jx-t jx-notes"><tr><td class="jx-c"><b>À commander ou à demander</b><br>&nbsp;</td></tr></table>` : '';
-  return `<div class="pr jx">${head('Planification des ateliers', sub)}
+  const grille = `${head('Planification des ateliers', sub)}
     <table class="jx-t"><thead><tr><th class="jx-h"></th>${p.jours.map((d) => `<th class="pa-day">${esc(premier(fmtShort(planDayISO(p, d))))}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
-    ${legend}${matPage}</div>`;
+    ${legend}`;
+  return planFeuilles(grille, matPage, word);
 }
 function exportPlanWord(p) {
   const html = wordDoc('Planification de la semaine', planDocHTML(p));
@@ -6083,6 +6139,14 @@ function plNorm(p) {
   if (!p.classe) p.eleves = p.eleves.filter((s) => S.eleves.some((e) => e.id === s.id));
   return p;
 }
+/* identifiant d'une place ; les anciennes n'en ont pas : un élève n'y avait qu'une place */
+const plCle = (s) => s.k || s.id;
+const plPlaces = (p, id) => p.eleves.filter((s) => s.id === id);
+/* meuble ou coin où se trouve une place */
+const plLieu = (p, s) => p.elements.find((x) => x.id === s.parent) || plSeatAt(p, s);
+const plLieuNom = (el) => (!el ? 'sans table' : el.label ? `« ${el.label} »` : plCat(el.k).n.toLowerCase());
+/* élèves encore à asseoir : aucune place, ou seulement dans des coins */
+const plDebout = (p) => sortedEleves().filter((e) => plPlaces(p, e.id).every((s) => { const l = plLieu(p, s); return l && plCat(l.k).f === 'zone'; }));
 /* Géométrie : point dans le repère d'une forme (tournée autour de son centre) */
 function plCenter(el) { return { x: el.x + el.w / 2, y: el.y + el.h / 2 }; }
 function plRot(pt, c, deg) { const a = plRad(deg), cs = Math.cos(a), sn = Math.sin(a), dx = pt.x - c.x, dy = pt.y - c.y; return { x: c.x + dx * cs - dy * sn, y: c.y + dx * sn + dy * cs }; }
@@ -6097,6 +6161,8 @@ function plSeatAt(p, pt) {
     const c = plCenter(el); const d = Math.hypot(pt.x - c.x, pt.y - c.y);
     if (d < bd) { bd = d; best = el; }
   }
+  /* sinon le coin qui contient le point (le dernier posé est au-dessus) */
+  if (!best) for (const el of p.elements) { if (plCat(el.k).f !== 'zone') continue; const l = plLocal(el, pt); if (l.x >= el.x && l.x <= el.x + el.w && l.y >= el.y && l.y <= el.y + el.h) best = el; }
   return best;
 }
 /* Dessin SVG */
@@ -6126,7 +6192,7 @@ function plStudentSVG(p, s, sel) {
   const e = plEleves(p).find((x) => x.id === s.id); if (!e) return '';
   const lv = levelOf(e.niveau); const col = lv ? lv.couleur : '#E2DBCF';
   const fs = p.taille; const t = e.prenom; const w = Math.max(fs * 1.6, t.length * fs * 0.56 + fs * 0.9); const h = fs * 1.55;
-  return `<g data-st="${esc(s.id)}" transform="translate(${s.x} ${s.y})" class="pl-st${sel ? ' sel' : ''}"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${h / 2}" fill="${col}" stroke="${sel ? '#2E3650' : mixHex(col, '#37405A', 0.4)}" stroke-width="${sel ? 3.5 : 1.8}"/><text y="${fs * 0.36}" font-size="${fs}" text-anchor="middle" font-weight="700" fill="#2E3650">${esc(t)}</text></g>`;
+  return `<g data-st="${esc(s.id)}" data-sk="${esc(plCle(s))}" transform="translate(${s.x} ${s.y})" class="pl-st${sel ? ' sel' : ''}"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${h / 2}" fill="${col}" stroke="${sel ? '#2E3650' : mixHex(col, '#37405A', 0.4)}" stroke-width="${sel ? 3.5 : 1.8}"/><text y="${fs * 0.36}" font-size="${fs}" text-anchor="middle" font-weight="700" fill="#2E3650">${esc(t)}</text></g>`;
 }
 function plSVG(p, { sel = null, print = false } = {}) {
   const pad = 30; const W = p.w, H = p.h;
@@ -6134,7 +6200,7 @@ function plSVG(p, { sel = null, print = false } = {}) {
   if (p.grille) { for (let x = 50; x < W; x += 50) grid += `M${x} 0V${H}`; for (let y = 50; y < H; y += 50) grid += `M0 ${y}H${W}`; }
   const els = p.elements.map((el) => `<g data-el="${esc(el.id)}" class="pl-el" transform="rotate(${el.rot || 0} ${el.x + el.w / 2} ${el.y + el.h / 2})">${plShapeSVG(el)}</g>`).join('');
   const labels = p.elements.map(plLabelSVG).join('');
-  const sts = p.eleves.map((s) => plStudentSVG(p, s, sel && sel.k === 'st' && sel.id === s.id)).join('');
+  const sts = p.eleves.map((s) => plStudentSVG(p, s, sel && sel.k === 'st' && sel.id === plCle(s))).join('');
   let over = '';
   const se = sel && sel.k === 'el' && p.elements.find((e) => e.id === sel.id);
   if (se && !print) {
@@ -6189,7 +6255,7 @@ routes.plan = function viewPlan(id) {
     <div class="pl-stage-wrap">
       <div class="pl-zoom"><button class="icon-btn" data-act="pl-undo" title="Annuler (Ctrl+Z)" aria-label="Annuler">↶</button><span class="spacer"></span><button class="icon-btn" data-act="pl-zo" aria-label="Dézoomer">−</button><button class="btn quiet small" data-act="pl-zf">Ajuster</button><button class="icon-btn" data-act="pl-zi" aria-label="Zoomer">+</button></div>
       <div class="pl-stage" id="pl-stage"></div>
-      <p class="muted small pl-help">Cliquez sur une forme pour la modifier ; tirez le carré bleu pour la redimensionner, le rond pour la faire tourner. Glissez un prénom de la liste sur le plan ; un élève posé près d’une table la suit quand elle bouge.</p>
+      <p class="muted small pl-help">Cliquez sur une forme pour la modifier ; tirez le carré bleu pour la redimensionner, le rond pour la faire tourner. Glissez un prénom de la liste sur le plan ; un élève posé près d’une table ou dans un coin le suit quand il bouge.</p>
     </div>
     <aside class="pl-side"><div id="pl-props"></div><div id="pl-kids"></div></aside>
   </div>`;
@@ -6208,7 +6274,7 @@ function plDraw(p) {
   const z = S.ui.plZoom || 1; const svg = $('#pl-svg'); svg.style.width = (z * 100) + '%';
 }
 function plSelEl(p) { const s = S.ui.plSel; return s && s.k === 'el' ? p.elements.find((e) => e.id === s.id) : null; }
-function plSelSt(p) { const s = S.ui.plSel; return s && s.k === 'st' ? p.eleves.find((e) => e.id === s.id) : null; }
+function plSelSt(p) { const s = S.ui.plSel; return s && s.k === 'st' ? p.eleves.find((e) => plCle(e) === s.id) : null; }
 function plProps(p) {
   const box = $('#pl-props'); if (!box) return;
   const el = plSelEl(p); const sst = plSelSt(p);
@@ -6219,12 +6285,14 @@ function plProps(p) {
       ${cat.f === 'texte' ? '' : `<div class="field"><span>Couleur</span><div class="pl-sw">${PL_COLORS.map((c) => `<button data-act="pl-col" data-c="${c}" style="--c:${c}" aria-label="Couleur ${c}" aria-pressed="${(el.c || cat.c) === c}"></button>`).join('')}</div></div>`}
       <div class="pl-2"><label class="field"><span>Largeur (cm)</span><input type="number" min="5" step="5" data-pf="w" value="${Math.round(el.w)}"></label><label class="field"><span>${cat.f === 'texte' ? 'Hauteur' : 'Profondeur'} (cm)</span><input type="number" min="5" step="5" data-pf="h" value="${Math.round(el.h)}"></label></div>
       <div class="field"><span>Rotation : ${Math.round(el.rot || 0)}°</span><div class="pl-rot"><button class="btn small" data-act="pl-r" data-d="-90">↺ 90°</button><button class="btn small" data-act="pl-r" data-d="-15">↺ 15°</button><button class="btn small" data-act="pl-r" data-d="15">↻ 15°</button><button class="btn small" data-act="pl-r" data-d="90">↻ 90°</button></div></div>
+      ${cat.f === 'zone' && !p.classe && S.eleves.length ? '<div class="actions"><button class="btn small" data-act="pl-coin">Placer toute la classe dans ce coin</button></div>' : ''}
       <div class="actions wrap"><button class="btn small" data-act="pl-front">Devant</button><button class="btn small" data-act="pl-back">Derrière</button><button class="btn small" data-act="pl-dupel">${I.copy} Dupliquer</button><button class="btn small quiet danger" data-act="pl-delel">${I.trash} Supprimer</button></div></div>`;
   } else if (sst) {
-    const e = plEleves(p).find((x) => x.id === sst.id) || {}; const lv = levelOf(e.niveau); const par = p.elements.find((x) => x.id === sst.parent);
+    const e = plEleves(p).find((x) => x.id === sst.id) || {}; const lv = levelOf(e.niveau); const par = plLieu(p, sst); const np = plPlaces(p, sst.id);
     box.innerHTML = `<div class="pl-card"><div class="pl-card-h"><h2>${esc(e.prenom || '')}</h2><button class="icon-btn" data-act="pl-unsel" aria-label="Fermer">${I.x}</button></div>
-      <p class="muted">${lv ? esc(lv.nom) : ''}${par ? ` · à ${par.label ? '« ' + esc(par.label) + ' »' : 'une ' + esc(plCat(par.k).n.toLowerCase())}` : ''}</p>
-      <div class="actions"><button class="btn small quiet danger" data-act="pl-unplace">Retirer du plan</button></div></div>`;
+      <p class="muted">${lv ? esc(lv.nom) : ''}${par ? ` · ${esc(plLieuNom(par))}` : ''}</p>
+      ${np.length > 1 ? `<p class="small">${np.length} places sur ce plan : ${esc(np.map((x) => plLieuNom(plLieu(p, x))).join(', '))}.</p>` : ''}
+      <div class="actions"><button class="btn small quiet danger" data-act="pl-unplace">${np.length > 1 ? 'Retirer cette place' : 'Retirer du plan'}</button></div></div>`;
   } else {
     box.innerHTML = `<div class="pl-card"><h2>Le plan</h2>
       <label class="field"><span>Nom</span><input data-pp="nom" value="${esc(p.nom)}"></label>
@@ -6238,13 +6306,13 @@ function plKids(p) {
   const box = $('#pl-kids'); if (!box) return;
   if (p.classe) { box.innerHTML = '<div class="pl-card"><h2>Plan archivé</h2><p class="muted">C’est le plan d’une ancienne classe. Dupliquez-le pour réutiliser la pièce et les meubles avec vos élèves actuels.</p></div>'; return; }
   if (!S.eleves.length) { box.innerHTML = '<div class="pl-card"><h2>Élèves</h2><p class="muted">Ajoutez d’abord vos élèves dans <a href="#etiquettes">Élèves et étiquettes</a>.</p></div>'; return; }
-  const placed = new Set(p.eleves.map((s) => s.id)); const left = S.eleves.filter((e) => !placed.has(e.id)).length;
+  const placed = new Set(p.eleves.map((s) => s.id)); const left = plDebout(p).length; const nb = (id) => plPlaces(p, id).length;
   const lv = activeLevels();
   box.innerHTML = `<div class="pl-card"><div class="pl-card-h"><h2>Élèves</h2><span class="muted small">${placed.size} placé${placed.size > 1 ? 's' : ''} sur ${S.eleves.length}</span></div>
-    ${left && p.elements.some((e) => plCat(e.k).seat) ? `<button class="btn small" data-act="pl-auto">Placer les ${left} autres autour des tables</button>` : ''}
+    ${left && p.elements.some((e) => plCat(e.k).seat) ? `<button class="btn small" data-act="pl-auto">${left === 1 ? 'Placer 1 élève' : `Placer ${left} élèves`} autour des tables</button>` : ''}
     ${p.eleves.length ? '<button class="btn small quiet" data-act="pl-clear">Retirer tous les élèves</button>' : ''}
-    ${lv.map((l) => { const list = sortedEleves().filter((e) => e.niveau === l.code); if (!list.length) return ''; return `<div class="pl-lv"><h3><i style="--c:${esc(l.couleur)}"></i>${esc(l.nom)}</h3><div class="pl-chips">${list.map((e) => `<button class="pl-chip${placed.has(e.id) ? ' on' : ''}" data-kid="${esc(e.id)}" style="--c:${esc(l.couleur)}" title="${placed.has(e.id) ? 'Déjà placé : cliquez pour le retrouver' : 'Glissez sur le plan'}">${esc(e.prenom)}${placed.has(e.id) ? ' ✓' : ''}</button>`).join('')}</div></div>`; }).join('')}
-    <p class="muted small">Glissez un prénom sur le plan. Pour retirer un élève, glissez-le hors de la pièce.</p></div>`;
+    ${lv.map((l) => { const list = sortedEleves().filter((e) => e.niveau === l.code); if (!list.length) return ''; return `<div class="pl-lv"><h3><i style="--c:${esc(l.couleur)}"></i>${esc(l.nom)}</h3><div class="pl-chips">${list.map((e) => `<button class="pl-chip${placed.has(e.id) ? ' on' : ''}" data-kid="${esc(e.id)}" style="--c:${esc(l.couleur)}" title="${placed.has(e.id) ? 'Déjà placé : cliquez pour le retrouver, glissez pour lui donner une autre place' : 'Glissez sur le plan'}">${esc(e.prenom)}${nb(e.id) > 1 ? ' ×' + nb(e.id) : placed.has(e.id) ? ' ✓' : ''}</button>`).join('')}</div></div>`; }).join('')}
+    <p class="muted small">Glissez un prénom sur le plan, autant de fois que nécessaire : par exemple au coin regroupement, puis à une table. Pour changer une place, déplacez le prénom sur le plan ; pour la retirer, glissez-le hors de la pièce.</p></div>`;
 }
 /* Historique pour « Annuler » */
 function plSnap(p) {
@@ -6270,8 +6338,7 @@ function plAdd(p, k) {
 }
 function plAuto(p) {
   /* répartit les élèves non placés autour des tables, niveau par niveau */
-  const placed = new Set(p.eleves.map((s) => s.id));
-  const kids = sortedEleves().filter((e) => !placed.has(e.id)); if (!kids.length) return;
+  const kids = plDebout(p); if (!kids.length) return;
   plSnap(p);
   const tables = p.elements.filter((e) => plCat(e.k).seat && e.k !== 'bureau');
   const fs = p.taille; const avg = kids.reduce((n, k) => n + k.prenom.length, 0) / kids.length;
@@ -6294,11 +6361,25 @@ function plAuto(p) {
       if (!kids.length) break;
       const pt = plRot(sp, c, t.rot || 0);
       if (taken.some((s) => Math.hypot(s.x - pt.x, s.y - pt.y) < chipW * 0.8)) continue;
-      const k = kids.shift(); const s = { id: k.id, x: Math.round(pt.x), y: Math.round(pt.y), parent: t.id }; p.eleves.push(s); taken.push(s);
+      const k = kids.shift(); const s = { id: k.id, k: uid(), x: Math.round(pt.x), y: Math.round(pt.y), parent: t.id }; p.eleves.push(s); taken.push(s);
     }
   }
   if (kids.length) toast(`${plural(kids.length, 'élève n’a', 'élèves n’ont')} pas trouvé de place : ajoutez une table.`);
   plSave(p); plDraw(p); plKids(p);
+}
+/* place toute la classe dans un coin, en rangées ; ceux qui y sont déjà gardent leur place */
+function plRemplirCoin(p, el) {
+  const la = new Set(p.eleves.filter((s) => { const l = plLieu(p, s); return l && l.id === el.id; }).map((s) => s.id)); const kids = sortedEleves().filter((e) => !la.has(e.id));
+  if (!kids.length) { toast('Toute la classe est déjà dans ce coin.'); return; }
+  plSnap(p); const fs = p.taille; const larg = (e) => Math.max(fs * 1.6, e.prenom.length * fs * 0.56 + fs * 0.9); const W = Math.max(...kids.map(larg)) + 8, H = fs * 1.55 + 8;
+  const haut = el.label ? 46 : 8; const nc = Math.max(1, Math.floor((el.w - 12) / W)), nl = Math.max(1, Math.floor((el.h - haut - 8) / H)); const c = plCenter(el); const pris = p.eleves.filter((s) => la.has(s.id));
+  for (let i = 0; i < nc * nl && kids.length; i++) {
+    const pt = plRot({ x: el.x + el.w * ((i % nc) + 0.5) / nc, y: el.y + haut + (el.h - haut - 8) * (Math.floor(i / nc) + 0.5) / nl }, c, el.rot || 0);
+    if (pris.some((s) => Math.abs(s.x - pt.x) < W * 0.8 && Math.abs(s.y - pt.y) < H * 0.8)) continue;
+    p.eleves.push({ id: kids.shift().id, k: uid(), x: Math.round(pt.x), y: Math.round(pt.y), parent: el.id });
+  }
+  if (kids.length) toast(`${plural(kids.length, 'élève n’a', 'élèves n’ont')} pas trouvé de place : agrandissez le coin ou réduisez la taille des prénoms, puis recommencez.`);
+  plSave(p); plDraw(p); plProps(p); plKids(p);
 }
 function plPrintHTML(p) {
   const an = (S.settings.annees || []).find((a) => a.id === p.anneeId);
@@ -6318,7 +6399,7 @@ function plBind(p) {
     const P = svgPt(e); const h = e.target.closest('[data-h]'); const st = e.target.closest('[data-st]'); const g = e.target.closest('[data-el]');
     const el = plSelEl(p);
     if (h && el) drag = { mode: h.dataset.h, el, start: P, snap0: JSON.stringify(el) };
-    else if (st) { const s = p.eleves.find((x) => x.id === st.dataset.st); S.ui.plSel = { plan: p.id, k: 'st', id: s.id }; drag = { mode: 'st', s, start: P, o: { x: s.x, y: s.y } }; }
+    else if (st) { const s = p.eleves.find((x) => plCle(x) === st.dataset.sk); S.ui.plSel = { plan: p.id, k: 'st', id: plCle(s) }; drag = { mode: 'st', s, start: P, o: { x: s.x, y: s.y } }; }
     else if (g) { const it = p.elements.find((x) => x.id === g.dataset.el); S.ui.plSel = { plan: p.id, k: 'el', id: it.id }; drag = { mode: 'move', el: it, start: P, o: { x: it.x, y: it.y }, kids: p.eleves.filter((s) => s.parent === it.id).map((s) => ({ s, x: s.x, y: s.y })) }; }
     else { S.ui.plSel = null; plDraw(p); plProps(p); return; }
     drag.before = JSON.stringify({ elements: p.elements, eleves: p.eleves, w: p.w, h: p.h }); drag.moved = false;
@@ -6378,14 +6459,15 @@ function plBind(p) {
     const up = (ev) => {
       chip.removeEventListener('pointermove', mv); chip.removeEventListener('pointerup', up); chip.removeEventListener('pointercancel', up);
       try { chip.releasePointerCapture(ev.pointerId); } catch (err) { /* */ }
-      if (!ghost) { /* simple clic : retrouver l'élève sur le plan */ if (p.eleves.some((s) => s.id === id)) { S.ui.plSel = { plan: p.id, k: 'st', id }; plDraw(p); plProps(p); const g = $(`#pl-svg [data-st="${CSS.escape(id)}"]`); if (g && g.scrollIntoView) g.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); } return; }
+      if (!ghost) { /* simple clic : retrouver l'élève sur le plan */ const l = plPlaces(p, id); if (l.length) { const i = l.findIndex((x) => S.ui.plSel && S.ui.plSel.id === plCle(x)); const c = plCle(l[(i + 1) % l.length]); S.ui.plSel = { plan: p.id, k: 'st', id: c }; plDraw(p); plProps(p); const g = $(`#pl-svg [data-sk="${CSS.escape(c)}"]`); if (g && g.scrollIntoView) g.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); } return; }
       ghost.remove();
       const over = document.elementFromPoint(ev.clientX, ev.clientY); if (!over || !over.closest('#pl-stage')) return;
       const P = svgPt(ev); plSnap(p);
-      let s = p.eleves.find((x) => x.id === id); if (!s) { s = { id }; p.eleves.push(s); }
-      s.x = Math.round(Math.max(0, Math.min(p.w, P.x))); s.y = Math.round(Math.max(0, Math.min(p.h, P.y)));
-      const t = plSeatAt(p, s); s.parent = t ? t.id : null;
-      S.ui.plSel = { plan: p.id, k: 'st', id }; plSave(p); plDraw(p); plProps(p); plKids(p);
+      const pt = { x: Math.round(Math.max(0, Math.min(p.w, P.x))), y: Math.round(Math.max(0, Math.min(p.h, P.y))) }; const t = plSeatAt(p, pt);
+      /* chaque dépôt ajoute une place ; déjà à cette table ou dans ce coin : il y change seulement de place */
+      let s = t && plPlaces(p, id).find((x) => { const l = plLieu(p, x); return l && l.id === t.id; }); if (!s) { s = { id, k: uid() }; p.eleves.push(s); }
+      Object.assign(s, pt, { parent: t ? t.id : null });
+      S.ui.plSel = { plan: p.id, k: 'st', id: plCle(s) }; plSave(p); plDraw(p); plProps(p); plKids(p);
     };
     chip.addEventListener('pointermove', mv); chip.addEventListener('pointerup', up); chip.addEventListener('pointercancel', up);
     e.preventDefault();
@@ -6430,6 +6512,7 @@ function plBind(p) {
       case 'pl-unplace': { const s = plSelSt(p); if (s) { plSnap(p); p.eleves = p.eleves.filter((x) => x !== s); S.ui.plSel = null; plSave(p); plDraw(p); plProps(p); plKids(p); } break; }
       case 'pl-clear': if (confirm('Retirer tous les élèves du plan ? Les formes restent en place.')) { plSnap(p); p.eleves = []; S.ui.plSel = null; plSave(p); plDraw(p); plProps(p); plKids(p); } break;
       case 'pl-auto': plAuto(p); break;
+      case 'pl-coin': if (el) plRemplirCoin(p, el); break;
     }
   };
   let typing = null;

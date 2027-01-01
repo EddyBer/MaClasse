@@ -73,6 +73,11 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
   `planCopierDialog`. Cahiers automatiques (`settings.planAuto`, `prefillJournal(…, { auto })`) : seulement les ateliers
   touchés, les cahiers existants, d'aujourd'hui ou à venir ; jamais ce qui est fait à la main (`cell.retires`,
   `cell.encPlan`). C'est un plus : bouton, bandeau et saisie à la main doivent rester (demande explicite).
+- Export de la planification : `planFeuilles` mesure la grille et le matériel dans `#print-root` et choisit la plus grande
+  échelle (paysage `--p`, portrait `--q`) qui tient sur une page sans couper de mot, jamais sous l'échelle 1 (8,3 pt).
+  Tailles dans `planCSS(f)` : `calc(n*var(--v))` à l'impression, points pour Word (Word ne lit ni `var` ni `calc`).
+- Plan de classe : une place = `{ id: élève, k: identifiant de la place, x, y, parent }`, plusieurs par élève (demande
+  explicite) ; `plCle(s)` (anciennes places sans `k`), `plPlaces`, `plLieu`, `plDebout` (encore sans table), `plRemplirCoin`.
 - Nouvelle année (`routes.annee`, fonctions `ps…`) : change SEULEMENT élèves, plan de classe et calendrier (demande explicite).
   Préparation dans `settings.passage`, appliquée à la rentrée par `psVerifier()` (après un échange réussi si OneDrive :
   `Sync.ok`) ; anciennes listes dans `settings.classes` ; plan archivé = `p.classe` (ses élèves : `plEleves(p)`) ; retour en
