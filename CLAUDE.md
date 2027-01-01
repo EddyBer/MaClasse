@@ -63,9 +63,12 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
   `routes.materiel` (matériel de la semaine).
 - Emploi du temps (`routes.edt`) : la journée type commune est le journal `estModele` sans `jourSemaine`
   (`modele()`) ; une journée propre à un jour est un journal `estModele` avec `jourSemaine` (1 à 6, id
-  `modele-<n>`, `dayModel(wd)`). `modeleFor(date)` choisit le bon modèle pour créer un cahier. Domaine d'un
-  créneau : `c.domaine` (commun) ou `cells[niveau].domaine`, sinon deviné (`edtGuess`) ; volumes et repères
-  (activité physique quotidienne, récréations de 15 à 30 min par demi-journée) dans `edtVolumes()`.
+  `modele-<n>`, `dayModel(wd)`). `modeleFor(date)` choisit le bon modèle pour créer un cahier. Domaines d'un
+  créneau : `c.domaines` (commun) ou `cells[niveau].domaines` (ancienne forme : `domaine`), sinon devinés
+  (`edtAuto`) ; `cells[k].modalites`, `cells[k].note` (commentaire). Fusion entre jours : `c.fus = [[1, 2], …]`
+  sur le créneau, affichée seulement si horaires et contenus (`edtSig`) sont identiques. `edtLayout()` place les
+  blocs (grille CSS dont les lignes grandissent avec le texte) ; `edtPrint()` réduit la grille à une page, sans
+  les volumes (`edtVolumes()`, écran seulement).
 - Impression : `printHTML()` remplit `#print-root` puis le vide après impression.
 
 ## Pièges connus

@@ -168,25 +168,43 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 
 <section id="edt">
   <h2><span class="n">5</span>Emploi du temps</h2>
-  <p class="intro">La semaine type, jour par jour, avec les volumes horaires par domaine. Chaque jour de classe suit la journée type commune ou sa propre journée type, et ses nouveaux cahiers journaux en reprennent les horaires et les contenus.</p>
-  <figure><img src="captures/edt.webp" width="1366" height="1610" alt="Emploi du temps de la semaine : une colonne par jour, créneaux colorés par domaine, volumes horaires" loading="lazy"><figcaption>Le vendredi a sa propre journée (bibliothèque à 11 h 15) ; les autres jours suivent la journée type commune.</figcaption></figure>
+  <p class="intro">La semaine type, jour par jour. Tout se modifie dans la grille, et les nouveaux cahiers journaux reprennent les horaires et les contenus de leur jour.</p>
+  <figure><img src="captures/edt.webp" width="1366" height="1700" alt="Emploi du temps : une colonne par jour, cases fusionnées, domaines officiels, volumes horaires" loading="lazy"><figcaption>Les cases identiques sont fusionnées ; le vendredi a sa propre journée (bibliothèque à 11 h 15).</figcaption></figure>
+  <h3>Lire la grille</h3>
   <ol class="steps">
-    <li>Ouvrez l’onglet <span class="k">Emploi du temps</span> : une colonne par jour de classe, les créneaux à leur place dans la journée, la pause méridienne hachurée. Les créneaux découpés par niveau montrent la PS, la MS et la GS côte à côte (par exemple la sieste des PS).</li>
-    <li>Pour un jour différent des autres (motricité en salle, bibliothèque, décloisonnement…), cliquez sur <span class="k">Personnaliser ce jour</span> : la journée type commune est copiée pour ce jour et s’ouvre, modifiez-la comme un cahier journal (horaires, moments, contenus, ateliers).</li>
-    <li>Les journées propres à un jour apparaissent aussi dans la liste des cahiers journaux, sous la journée type. <span class="k">Revenir à la commune</span> supprime la journée propre.</li>
-    <li>Les nouveaux cahiers journaux d’un lundi partent de la journée du lundi (s’il en a une), ceux des autres jours de la journée type commune. La planification de la semaine s’y ajoute comme avant.</li>
+    <li>Chaque case a la couleur de son domaine et porte, en petit, le <b>nom officiel</b> du ou des domaines. Avec plusieurs domaines, chaque nom a sa couleur.</li>
+    <li>La hauteur des cases <b>s’adapte au texte</b> : rien n’est coupé.</li>
+    <li>Un créneau différent selon le niveau montre la PS, la MS et la GS séparément (par exemple la sieste des PS).</li>
   </ol>
-  <div class="duo">
-    <figure><img src="captures/edt-journee-jour.webp" width="1366" height="900" alt="Journée type du vendredi dans l’éditeur de cahier journal" loading="lazy"><figcaption>La journée type du vendredi se modifie comme un cahier journal.</figcaption></figure>
-    <figure class="small"><img src="captures/edt-domaine.webp" width="560" height="252" alt="Choisir le domaine d’un créneau" loading="lazy"><figcaption>Touchez un créneau pour choisir son domaine, pour tous ou par niveau.</figcaption></figure>
-  </div>
-  <h3>Volumes horaires</h3>
+  <h3>Modifier un créneau</h3>
+  <figure class="small"><img src="captures/edt-modifier.webp" width="760" height="876" alt="Fenêtre Modifier le créneau" loading="lazy"><figcaption>Touchez une case pour ouvrir cette fenêtre.</figcaption></figure>
   <ol class="steps">
-    <li>Sous la grille, le temps passé par semaine dans chaque domaine, pour chaque niveau, en heures et en pourcentage, et le temps de classe total.</li>
-    <li>Le domaine de chaque créneau est deviné d’après son nom et son contenu (« Récréation », « Sieste », « Motricité », « Phonologie »…). Touchez un créneau pour le corriger ; un créneau sans domaine est signalé.</li>
-    <li>Deux repères sont vérifiés : une activité physique chaque jour pour chaque niveau, et des récréations de 15 à 30 minutes par demi-journée.</li>
-    <li><span class="k">Imprimer</span> : la semaine sur une page en paysage, puis les volumes horaires (pour l’affichage ou le classeur de l’inspection).</li>
+    <li><b>Horaires et moment</b>, puis <b>activité</b> pour tous ensemble ou pour chaque niveau. <span class="k">+ atelier</span> rattache un atelier de la bibliothèque.</li>
+    <li><b>Modalité</b> : dirigé, semi-dirigé, en autonomie, avec l’ATSEM (une ou plusieurs, pour chaque niveau).</li>
+    <li><b>Domaines</b> : un ou plusieurs. Sans choix, ils sont devinés d’après les ateliers rattachés, le nom et l’activité.</li>
+    <li><b>Commentaire</b> : une zone libre pour chaque activité, affichée en italique dans la case et à l’impression.</li>
+    <li><b>Appliquer les changements</b> à tous les jours qui suivent la journée type commune, ou seulement aux jours choisis. Un jour modifié à part reçoit sa propre journée type.</li>
+    <li><span class="k">Supprimer</span> retire le créneau. <span class="k">Ajouter un créneau</span> (en haut) ou <span class="k">+ créneau</span> (sous un jour) en crée un.</li>
   </ol>
+  <h3>Fusionner des cases entre les jours</h3>
+  <ol class="steps">
+    <li>Dans la fenêtre du créneau, choisissez plusieurs <b>jours qui se suivent</b>, avec un créneau aux mêmes horaires. Si leur contenu est différent, l’application demande avant de le remplacer.</li>
+    <li><span class="k">Fusionner les cases identiques</span> le fait d’un coup pour toute la semaine ; <span class="k">Tout séparer</span> annule.</li>
+    <li>Une case fusionnée se sépare si le contenu d’un des jours devient différent.</li>
+  </ol>
+  <h3>Un jour différent des autres</h3>
+  <ol class="steps">
+    <li><span class="k">Personnaliser ce jour</span> copie la journée type commune pour ce jour et l’ouvre comme un cahier journal. <span class="k">Revenir à la commune</span> supprime cette journée propre.</li>
+    <li>Les nouveaux cahiers de ce jour partent de sa journée propre, les autres de la journée type commune. La planification de la semaine s’y ajoute comme avant.</li>
+  </ol>
+  <figure class="small"><img src="captures/edt-journee-jour.webp" width="1366" height="900" alt="Journée type du vendredi dans l’éditeur de cahier journal" loading="lazy"><figcaption>La journée type du vendredi.</figcaption></figure>
+  <h3>Volumes horaires et impression</h3>
+  <ol class="steps">
+    <li>Sous la grille : le temps passé par semaine dans chaque domaine, pour chaque niveau. Une activité à plusieurs domaines partage sa durée à parts égales.</li>
+    <li>Deux repères sont vérifiés : une activité physique chaque jour, et des récréations de 15 à 30 minutes par demi-journée.</li>
+    <li><span class="k">Imprimer</span> (ou enregistrer en PDF) : la grille seule, en paysage, réduite si besoin pour tenir sur une page. Les volumes horaires restent à l’écran.</li>
+  </ol>
+  <figure><img src="captures/edt-export.webp" width="1366" height="697" alt="Emploi du temps imprimé" loading="lazy"><figcaption>L’emploi du temps imprimé.</figcaption></figure>
 </section>
 
 <section id="calendrier">

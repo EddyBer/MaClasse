@@ -6636,7 +6636,7 @@ routes.periode = function viewPeriode() {
    Emploi du temps : journées types par jour de la semaine, vue de la semaine, volumes horaires
    ===================================================================== */
 const EDT_CATS = [
-  ...PROGRAMME.map((d) => ({ key: d.key, nom: d.court, col: domCol(d.key) })),
+  ...PROGRAMME.map((d) => ({ key: d.key, nom: d.court, officiel: d.titre, col: domCol(d.key) })),
   { key: 'ateliers', nom: 'Ateliers (plusieurs domaines)', col: '#E9E2D2' },
   { key: 'vie', nom: 'Accueil, rituels, vie de classe', col: '#E4DEEF' },
   { key: 'sieste', nom: 'Sieste et repos', col: '#D6E2EE' },
@@ -6652,54 +6652,116 @@ const EDT_GUESS = [
   ['ateliers', /atelier/],
 ];
 function edtGuess(t) { const n = norm(String(t || '')); for (const [k, re] of EDT_GUESS) if (re.test(n)) return k; return null; }
-/* domaine d'un créneau pour un niveau : choisi à la main, sinon deviné d'après les textes */
-function edtCat(c, code) {
-  if (c.commun) return c.domaine || edtGuess(c.moment) || edtGuess((c.cells.commun || {}).texte) || 'autres';
-  const cell = (c.cells || {})[code] || {};
-  return cell.domaine || edtGuess(cell.texte) || c.domaine || edtGuess(c.moment) || 'autres';
+const edtCell = (c, k) => (c.cells || {})[k] || {};
+const edtKeys = (c) => (c.commun ? ['commun'] : activeLevels().map((l) => l.code));
+/* domaines choisis à la main pour une activité (« domaine », au singulier : ancienne forme) */
+function edtChosen(c, k) {
+  const src = k === 'commun' ? c : edtCell(c, k);
+  if (Array.isArray(src.domaines) && src.domaines.length) return src.domaines.filter(edtCatOf);
+  return src.domaine && edtCatOf(src.domaine) ? [src.domaine] : [];
 }
+/* domaines devinés : ceux des ateliers rattachés, sinon d'après les textes */
+function edtAuto(c, k) {
+  const cell = edtCell(c, k); const out = [];
+  for (const id of cell.ateliers || []) { const a = findAtelier(id); const d = a && PROGRAMME.find((x) => pgDomMatches(x, a.domaine)); if (d && !out.includes(d.key)) out.push(d.key); }
+  if (out.length) return out;
+  const g = k === 'commun' ? edtGuess(c.moment) || edtGuess(cell.texte) : edtGuess(cell.texte) || edtChosen(c, 'commun')[0] || edtGuess(c.moment);
+  return [g || 'autres'];
+}
+function edtDoms(c, code) { const k = c.commun ? 'commun' : code; const ch = edtChosen(c, k); return ch.length ? ch : edtAuto(c, k); }
+const edtBg = (ks) => (ks.length < 2 ? (edtCatOf(ks[0]) || {}).col || '#EEEEEE' : '#FFFDF8'); /* plusieurs domaines : fond neutre, chaque nom porte sa couleur */
 const edtDays = () => [...S.settings.jours].filter((d) => d >= 1 && d <= 6).sort((a, b) => a - b);
 const fmtHM = (m) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
-const fmtDur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}` : `${m} min`);
+const fmtDur = (x) => { const m = Math.round(x); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}` : `${m} min`; };
+const edtSlots = (wd) => jnSlots(dayModel(wd) || modele()).filter((x) => x.a != null && x.b != null && x.b > x.a).sort((p, q) => p.a - q.a);
 function edtVolumes() {
   const lv = activeLevels(); const vol = {}; const tot = {}; const phys = {}; const recre = [];
   lv.forEach((l) => { vol[l.code] = {}; tot[l.code] = 0; phys[l.code] = []; });
   for (const wd of edtDays()) {
-    const m = dayModel(wd) || modele(); const cs = jnSlots(m); const half = { am: 0, pm: 0 };
-    const physDay = {};
-    for (const x of cs) {
-      if (x.a == null || x.b == null || x.b <= x.a) continue; const d = x.b - x.a;
-      for (const l of lv) { const k = edtCat(x.c, l.code); vol[l.code][k] = (vol[l.code][k] || 0) + d; tot[l.code] += d; if (k === 'physique') physDay[l.code] = true; }
-      if (x.c.commun ? edtCat(x.c, 'commun') === 'recre' : lv.length && lv.every((l) => edtCat(x.c, l.code) === 'recre')) half[x.a < 12 * 60 ? 'am' : 'pm'] += d;
+    const half = { am: 0, pm: 0 }; const physDay = {};
+    for (const x of edtSlots(wd)) {
+      const d = x.b - x.a;
+      /* plusieurs domaines dans une activité : la durée est partagée à parts égales */
+      for (const l of lv) { const ks = edtDoms(x.c, l.code); ks.forEach((k) => { vol[l.code][k] = (vol[l.code][k] || 0) + d / ks.length; }); tot[l.code] += d; if (ks.includes('physique')) physDay[l.code] = true; }
+      if (lv.length && lv.every((l) => edtDoms(x.c, l.code)[0] === 'recre')) half[x.a < 12 * 60 ? 'am' : 'pm'] += d;
     }
     lv.forEach((l) => { if (!physDay[l.code]) phys[l.code].push(wd); });
     for (const h of ['am', 'pm']) if (half[h] > 30 || half[h] < 15) recre.push({ wd, h, m: half[h] });
   }
   return { lv, vol, tot, phys, recre };
 }
-function edtGridHTML(ppm = 1.5, pr = false) {
-  const days = edtDays(); const lv = activeLevels();
-  const cols = days.map((wd) => { const m = dayModel(wd) || modele(); return { wd, m, own: !!dayModel(wd), cs: jnSlots(m).filter((x) => x.a != null && x.b != null && x.b > x.a) }; });
-  const all = cols.flatMap((c) => c.cs); if (!all.length) return '<p class="muted">Aucun créneau avec des horaires.</p>';
-  const t0 = Math.floor(Math.min(...all.map((x) => x.a)) / 30) * 30, t1 = Math.ceil(Math.max(...all.map((x) => x.b)) / 30) * 30;
-  const H = (t1 - t0) * ppm; const y = (m) => ((m - t0) * ppm).toFixed(1);
-  let axis = ''; for (let m = t0; m <= t1; m += 30) axis += `<div class="edt-tick${m % 60 ? ' half' : ''}" style="top:${y(m)}px"><span>${m % 60 ? '' : fmtHM(m).replace(' 00', '')}</span></div>`;
-  const block = (col, x) => {
-    const c = x.c; const h = (x.b - x.a) * ppm; const small = h < 34;
-    const k0 = c.commun ? edtCat(c, 'commun') : null;
-    const inner = c.commun
-      ? `${small || !String((c.cells.commun || {}).texte || '').trim() ? '' : `<span class="edt-tx">${esc(String(c.cells.commun.texte).trim())}</span>`}`
-      : `<div class="edt-lv">${lv.map((l) => { const cell = (c.cells || {})[l.code] || {}; const k = edtCat(c, l.code); const at = (cell.ateliers || []).length; return `<div style="--lc:${esc(l.couleur)};background:${(edtCatOf(k) || {}).col || 'transparent'}" title="${esc(l.nom)} : ${esc((edtCatOf(k) || {}).nom || 'Domaine à préciser')}"><b>${esc(l.code)}</b>${small ? '' : `<span>${esc(String(cell.texte || '').trim() || (at ? plural(at, 'atelier', 'ateliers') : ''))}</span>`}</div>`; }).join('')}</div>`;
-    return `<${pr ? 'div' : 'button'} class="edt-b${k0 === 'recre' ? ' recre' : ''}${small ? ' small' : ''}${c.commun ? '' : ' multi'}" ${pr ? '' : `data-act="edt-slot" data-wd="${col.wd}" data-cid="${c.id}"`} style="top:${y(x.a)}px;height:${Math.max(14, h - 2).toFixed(1)}px;${k0 ? `background:${(edtCatOf(k0) || {}).col || '#eee'}` : ''}" title="${esc(c.moment || '')} · ${esc(c.debut || '')} – ${esc(c.fin || '')}">
-      <span class="edt-h"><b>${esc(c.moment || 'Sans titre')}</b><i>${esc(c.debut || '')}${small ? '' : ' – ' + esc(c.fin || '')}</i></span>${inner}</${pr ? 'div' : 'button'}>`;
+/* ---- fusion entre jours : chaque créneau porte ses groupes de jours fusionnés, c.fus = [[1, 2], [4, 5]] ---- */
+const edtSig = (c) => JSON.stringify([c.moment || '', !!c.commun, edtKeys(c).map((k) => [String(edtCell(c, k).texte || '').trim(), edtCell(c, k).ateliers || [], edtDoms(c, k), edtCell(c, k).modalites || [], String(edtCell(c, k).note || '').trim()])]);
+const edtFusHas = (c, d1, d2) => (c.fus || []).some((g) => g.includes(d1) && g.includes(d2));
+function edtFusSet(c, retirer, groupe) {
+  const g = (c.fus || []).map((x) => x.filter((d) => !retirer.includes(d))).filter((x) => x.length > 1);
+  if (groupe.length > 1) g.push([...groupe]);
+  if (g.length) c.fus = g; else delete c.fus;
+}
+/* mise en place : blocs { days, x, lane, lanes }, pauses, et horaires où commence ou finit un créneau */
+function edtLayout() {
+  const days = edtDays();
+  const cols = days.map((wd) => {
+    const cs = edtSlots(wd).map((x) => ({ ...x, lane: 0 })); const ends = [];
+    cs.forEach((x) => { let i = ends.findIndex((e) => e <= x.a); if (i < 0) i = ends.length; ends[i] = x.b; x.lane = i; x.seul = !cs.some((y) => y.c !== x.c && y.a < x.b && x.a < y.b); });
+    const gaps = []; let fin = null;
+    cs.forEach((x) => { if (fin != null && x.a - fin >= 45) gaps.push({ a: fin, b: x.a }); fin = Math.max(fin || 0, x.b); });
+    return { wd, own: !!dayModel(wd), m: dayModel(wd) || modele(), cs, gaps, lanes: Math.max(1, ends.length) };
+  });
+  const blocs = [], pauses = []; const faits = new Set();
+  cols.forEach((col, i) => {
+    col.cs.forEach((x) => {
+      if (faits.has(col.wd + '|' + x.c.id)) return;
+      const ds = [col.wd];
+      for (let j = i + 1; x.seul && j < cols.length; j++) {
+        const y = cols[j].cs.find((z) => z.a === x.a && z.b === x.b && z.seul);
+        if (!y || !edtFusHas(x.c, cols[j - 1].wd, cols[j].wd) || !edtFusHas(y.c, cols[j - 1].wd, cols[j].wd) || edtSig(x.c) !== edtSig(y.c)) break;
+        ds.push(cols[j].wd); faits.add(cols[j].wd + '|' + y.c.id);
+      }
+      blocs.push({ days: ds, x });
+    });
+    col.gaps.forEach((g) => {
+      if (faits.has(`p${col.wd}|${g.a}|${g.b}`)) return; let n = 1;
+      for (let j = i + 1; j < cols.length && cols[j].gaps.some((h) => h.a === g.a && h.b === g.b); j++) { faits.add(`p${cols[j].wd}|${g.a}|${g.b}`); n++; }
+      pauses.push({ i, n, ...g });
+    });
+  });
+  const T = [...new Set(cols.flatMap((c) => c.cs.flatMap((x) => [x.a, x.b])))].sort((a, b) => a - b);
+  return { days, cols, blocs, pauses, T };
+}
+function edtActHTML(c, k, pr) {
+  const cell = edtCell(c, k); const ks = edtDoms(c, k); const tx = String(cell.texte || '').trim(); const note = String(cell.note || '').trim();
+  const off = ks.map(edtCatOf).filter((z) => z && (z.officiel || ks.length > 1)).map((z) => (ks.length > 1 ? `<span class="edt-pas" style="background:${z.col}">${esc(z.officiel || z.nom)}</span>` : esc(z.officiel)));
+  const ats = (cell.ateliers || []).map(findAtelier).filter(Boolean).map((a) => a.titre);
+  const mods = edtMods(cell);
+  return `${mods.length ? `<span class="edt-mod">${esc(mods.map((z) => z[1]).join(' · '))}</span>` : ''}${tx ? `<span class="edt-tx">${nl2br(tx)}</span>` : ''}${ats.length ? `<span class="edt-tx">${esc(ats.join(' · '))}</span>` : ''}
+    ${off.length ? `<span class="edt-off">${off.join('')}</span>` : !pr && (ks[0] === 'ateliers' || ks[0] === 'autres') ? '<span class="edt-off todo">Domaines à préciser</span>' : ''}
+    ${note ? `<span class="edt-note">${nl2br(note)}</span>` : ''}`;
+}
+function edtGridHTML(pr = false) {
+  const { days, cols, blocs, pauses, T } = edtLayout(); const lv = activeLevels();
+  if (!T.length) return '<p class="muted">Aucun créneau avec des horaires.</p>';
+  const ppm = pr ? 0.3 : 0.9; const row = (m) => T.indexOf(m) + 2;
+  const enPause = (a, b) => cols.every((c) => !c.cs.some((x) => x.a < b && a < x.b));
+  /* les lignes ont une hauteur minimale liée à la durée, puis grandissent avec le texte */
+  const rows = T.slice(1).map((m, i) => { const h = (m - T[i]) * ppm; return `minmax(${Math.round(Math.max(pr ? 13 : 20, enPause(T[i], m) ? Math.min(h, pr ? 20 : 60) : h))}px,auto)`; }).join(' ');
+  const debutCol = []; let n = 2; cols.forEach((c) => { debutCol.push(n); n += c.lanes; });
+  const bloc = ({ days: ds, x }) => {
+    const c = x.c; const i = days.indexOf(ds[0]); const j = days.indexOf(ds[ds.length - 1]);
+    const c1 = debutCol[i] + (x.seul ? 0 : x.lane); const c2 = x.seul ? debutCol[j] + cols[j].lanes : c1 + 1;
+    const ks = c.commun ? edtDoms(c, 'commun') : null; const tag = pr ? 'div' : 'button';
+    const inner = c.commun ? edtActHTML(c, 'commun', pr)
+      : `<span class="edt-lv">${lv.map((l) => `<span class="edt-l" style="--lc:${esc(l.couleur)};background:${edtBg(edtDoms(c, l.code))}"><b>${esc(l.code)}</b>${edtActHTML(c, l.code, pr)}</span>`).join('')}</span>`;
+    return `<${tag} class="edt-b${ks && ks[0] === 'recre' ? ' recre' : ''}${c.commun ? '' : ' multi'}${ds.length > 1 ? ' fus' : ''}" data-wd="${ds[0]}" data-jours="${ds.join(' ')}" ${pr ? '' : `data-act="edt-slot" data-cid="${esc(c.id)}"`} style="grid-row:${row(x.a)}/${row(x.b)};grid-column:${c1}/${c2};${ks ? `background:${edtBg(ks)}` : ''}">
+      <span class="edt-h"><b>${esc(c.moment || 'Sans titre')}</b><i>${esc(c.debut || '')}${c.fin ? ' – ' + esc(c.fin) : ''}</i></span>${inner}</${tag}>`;
   };
-  const gaps = (col) => { let g = ''; for (let i = 1; i < col.cs.length; i++) { const a = col.cs[i - 1].b, b = col.cs[i].a; if (b - a >= 45) g += `<div class="edt-gap" style="top:${y(a)}px;height:${((b - a) * ppm - 2).toFixed(1)}px"><span>Pause méridienne</span></div>`; } return g; };
-  return `<div class="edt-grid" style="--n:${days.length}">
-    <div class="edt-corner"></div>
-    ${cols.map((col) => `<div class="edt-dh"><b>${esc(cap(JOURS_NOMS[col.wd]))}</b>${pr ? '' : `<span class="edt-badge${col.own ? ' own' : ''}">${col.own ? 'journée propre' : 'journée type commune'}</span>
-      <span class="edt-acts">${col.own ? `<a class="add-link" href="#journaux/${col.m.id}">Modifier</a> · <button class="add-link" data-act="edt-drop" data-wd="${col.wd}">Revenir à la commune</button>` : `<button class="add-link" data-act="edt-perso" data-wd="${col.wd}">Personnaliser ce jour</button>`}</span>`}</div>`).join('')}
-    <div class="edt-axis" style="height:${H}px">${axis}</div>
-    ${cols.map((col) => `<div class="edt-col" style="height:${H}px" data-wd="${col.wd}">${axis.replace(/<span>[^<]*<\/span>/g, '')}${gaps(col)}${col.cs.map((x) => block(col, x)).join('')}</div>`).join('')}
+  return `<div class="edt-grid" style="grid-template-columns:${pr ? 40 : 52}px ${cols.map((c) => `repeat(${c.lanes},minmax(0,${(1 / c.lanes).toFixed(3)}fr))`).join(' ')};grid-template-rows:auto ${rows} auto;${pr ? '' : `min-width:${52 + days.length * 190}px`}">
+    ${cols.map((col, i) => `<div class="edt-dh" style="grid-column:${debutCol[i]}/span ${col.lanes}"><b>${esc(cap(JOURS_NOMS[col.wd]))}</b>${pr ? '' : `<span class="edt-badge${col.own ? ' own' : ''}">${col.own ? 'journée propre' : 'journée type commune'}</span>
+      <span class="edt-acts">${col.own ? `<a class="add-link" href="#journaux/${col.m.id}">Modifier</a> · <button class="add-link" data-act="edt-drop" data-wd="${col.wd}">Revenir à la commune</button>` : `<button class="add-link" data-act="edt-perso" data-wd="${col.wd}">Personnaliser ce jour</button>`}</span><button class="add-link" data-act="edt-new" data-wd="${col.wd}">+ créneau</button>`}</div>
+    <div class="edt-col" style="grid-row:2/${T.length + 1};grid-column:${debutCol[i]}/span ${col.lanes}"></div>`).join('')}
+    ${T.map((m, i) => `<div class="edt-t" style="grid-row:${i + 2}">${fmtHM(m).replace(/ 00$/, '')}</div>`).join('')}
+    ${pauses.map((g) => `<div class="edt-gap" style="grid-row:${row(g.a)}/${row(g.b)};grid-column:${debutCol[g.i]}/${debutCol[g.i + g.n - 1] + cols[g.i + g.n - 1].lanes}"><span>Pause méridienne</span></div>`).join('')}
+    ${blocs.map(bloc).join('')}
   </div>`;
 }
 function edtVolumesHTML(v) {
@@ -6716,57 +6778,174 @@ function edtChecksHTML(v) {
   items.push(v.recre.length ? `<li class="ko">Récréations hors de la fourchette de 15 à 30 minutes par demi-journée : ${v.recre.map((r) => `${JOURS_NOMS[r.wd]} ${r.h === 'am' ? 'matin' : 'après-midi'} (${r.m} min)`).join(', ')}.</li>` : '<li class="ok">Récréations de 15 à 30 minutes par demi-journée.</li>');
   const autres = v.lv.some((l) => v.vol[l.code].autres);
   if (autres) items.push('<li class="ko">Certains créneaux n’ont pas de domaine : touchez-les dans la grille pour le choisir.</li>');
-  return `<ul class="edt-checks">${items.join('')}</ul><p class="muted small">Les domaines sont devinés d’après le nom et le contenu des créneaux ; touchez un créneau pour les corriger. Repères : 24 heures d’enseignement par semaine ; récréations de 15 à 30 minutes par demi-journée à l’école maternelle.</p>`;
+  return `<ul class="edt-checks">${items.join('')}</ul><p class="muted small">Les domaines sont devinés d’après les ateliers rattachés, le nom et le contenu des créneaux ; touchez un créneau pour les corriger. Quand une activité a plusieurs domaines, sa durée est partagée à parts égales. Repères : 24 heures d’enseignement par semaine ; récréations de 15 à 30 minutes par demi-journée à l’école maternelle.</p>`;
 }
+/* donne à un jour sa propre journée type, copie de la journée commune */
+function edtMakeOwn(wd) {
+  const m = JSON.parse(JSON.stringify(modele()));
+  Object.assign(m, { id: 'modele-' + wd, jourSemaine: wd, titre: 'Journée type du ' + JOURS_NOMS[wd], createdAt: Date.now(), updatedAt: Date.now() });
+  m.creneaux.forEach((c) => { c.id = uid(); });
+  S.journaux.push(m); return m;
+}
+/* modalités de travail d'une activité (surtout pour les ateliers) */
+const EDT_MODS = [['dirige', 'Dirigé'], ['semi', 'Semi-dirigé'], ['autonomie', 'En autonomie'], ['atsem', 'Avec l’ATSEM']];
+const edtMods = (cell) => EDT_MODS.filter(([k]) => (cell.modalites || []).includes(k));
+/* fenêtre d'un créneau : tout se modifie ici, sur un brouillon enregistré à la fin. cid vide : nouveau créneau */
 function edtSlotDialog(wd, cid) {
-  const m = dayModel(wd) || modele(); const c = (m.creneaux || []).find((x) => x.id === cid); if (!c) return;
-  const sel = (name, val) => `<select data-edt="${name}"><option value="">Deviné automatiquement${(() => { const g = name === 'commun' ? edtGuess(c.moment) || edtGuess((c.cells.commun || {}).texte) : edtGuess(((c.cells || {})[name] || {}).texte) || edtGuess(c.moment); return g ? ' : ' + esc(edtCatOf(g).nom) : ''; })()}</option>${EDT_CATS.map((k) => `<option value="${k.key}" ${val === k.key ? 'selected' : ''}>${esc(k.nom)}</option>`).join('')}</select>`;
-  dlg.className = ''; dlg.style.width = '';
-  dlg.innerHTML = `<div class="dlg-head"><h2>${esc(c.moment || 'Créneau')} · ${esc(c.debut || '')} – ${esc(c.fin || '')}</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
-    <div class="dlg-body">
-      <p class="muted">${m.jourSemaine ? `Journée type du ${JOURS_NOMS[m.jourSemaine]}.` : `Journée type commune : le changement vaut pour tous les jours qui la suivent${dayModel(wd) ? '' : ` (dont le ${JOURS_NOMS[wd]})`}.`}</p>
-      ${c.commun ? `<label class="field"><span>Domaine (tous ensemble)</span>${sel('commun', c.domaine)}</label>`
-        : activeLevels().map((l) => `<label class="field"><span><span class="edt-dot" style="background:${esc(l.couleur)}"></span>${esc(l.nom)}${String(((c.cells || {})[l.code] || {}).texte || '').trim() ? ` : <i>${esc(String(c.cells[l.code].texte).trim().slice(0, 60))}</i>` : ''}</span>${sel(l.code, ((c.cells || {})[l.code] || {}).domaine)}</label>`).join('')}
+  const L = edtLayout(); const neuf = !cid; const lv = activeLevels(); const clone = (o) => JSON.parse(JSON.stringify(o));
+  const bl = neuf ? null : L.blocs.find((b) => b.x.c.id === cid && b.days.includes(wd)); if (!neuf && !bl) return;
+  const x = bl && bl.x; const m = wd ? dayModel(wd) || modele() : modele(); const commune = !m.jourSemaine;
+  const c = neuf ? creneau('', '', '', true) : clone(x.c); c.cells = c.cells || {};
+  const cell = (k) => (c.cells[k] = c.cells[k] || { texte: '', ateliers: [] });
+  const pareil = (d) => (neuf ? null : L.cols.find((col) => col.wd === d).cs.find((y) => y.a === x.a && y.b === x.b && y.seul) || (d === wd ? x : null));
+  let sel = neuf ? (wd ? [wd] : [...L.days]) : [...bl.days];
+  let portee = S.ui.edtPortee || 'tous';
+  const zone = (k) => {
+    const ch = edtChosen(c, k); const l = lv.find((z) => z.code === k); const ce = cell(k);
+    const auto = edtAuto(c, k).map((z) => (edtCatOf(z) || {}).officiel || (edtCatOf(z) || {}).nom).filter(Boolean);
+    const ats = (ce.ateliers || []).map(findAtelier).filter(Boolean);
+    return `<div class="edt-zone" data-zone="${k}">${l ? `<h3><span class="edt-dot" style="background:${esc(l.couleur)}"></span>${esc(l.nom)}</h3>` : ''}
+      <label class="field"><span>Activité</span><textarea rows="2" data-tx placeholder="Ce que font les élèves">${esc(ce.texte || '')}</textarea></label>
+      <div class="edt-chips">${ats.map((a) => `<span class="chip">${esc(a.titre)}<button type="button" class="chip-x" data-act="edt-at-del" data-id="${a.id}" aria-label="Retirer l’atelier ${esc(a.titre)}">×</button></span>`).join('')}<button type="button" class="add-link" data-act="edt-at-add">+ atelier</button></div>
+      <div class="field"><span>Modalité</span><div class="edt-chips">${EDT_MODS.map(([z, n]) => `<button type="button" class="edt-chip mod" data-act="edt-tog" data-k="${z}" aria-pressed="${(ce.modalites || []).includes(z)}">${n}</button>`).join('')}</div></div>
+      <div class="field"><span>Domaines (un ou plusieurs)</span><div class="edt-chips">${EDT_CATS.map((z) => `<button type="button" class="edt-chip dom" data-act="edt-tog" data-k="${z.key}" aria-pressed="${ch.includes(z.key)}" style="--c:${z.col}">${esc(z.officiel || z.nom)}</button>`).join('')}</div>
+      <small class="muted">${auto.length ? `Sans choix, deviné automatiquement : ${esc(auto.join(', '))}.` : 'Sans choix, le domaine est deviné d’après le nom et l’activité.'}</small></div>
+      <label class="field"><span>Commentaire</span><textarea rows="2" data-note placeholder="Organisation, lieu, intervenant…">${esc(ce.note || '')}</textarea></label></div>`;
+  };
+  const lire = () => {
+    $$('[data-c]', dlg).forEach((i) => { c[i.dataset.c] = i.value.trim(); });
+    $$('.edt-zone', dlg).forEach((z) => {
+      const k = z.dataset.zone; const ce = cell(k); const src = k === 'commun' ? c : ce;
+      const on = (q) => $$(`.edt-chip.${q}[aria-pressed=true]`, z).map((y) => y.dataset.k); const mettre = (o, n, v) => { if (v.length) o[n] = v; else delete o[n]; };
+      ce.texte = $('[data-tx]', z).value.trim(); delete src.domaine;
+      mettre(src, 'domaines', on('dom')); mettre(ce, 'modalites', on('mod')); mettre(ce, 'note', $('[data-note]', z).value.trim());
+    });
+    sel = $$('.edt-chip.jour[aria-pressed=true]', dlg).map((z) => +z.dataset.d);
+    const p = $('input[name=edt-portee]:checked', dlg); if (p) portee = p.value;
+  };
+  const peindre = () => {
+    const sc = $('.dlg-body', dlg) ? $('.dlg-body', dlg).scrollTop : 0;
+    dlg.innerHTML = `<div class="dlg-head"><h2>${neuf ? 'Ajouter un créneau' : 'Modifier le créneau'}</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
+    <div class="dlg-body edt-dlg">
+      <div class="edt-hor"><label class="field"><span>Début</span><input type="time" data-c="debut" value="${esc(c.debut || '')}"></label><label class="field"><span>Fin</span><input type="time" data-c="fin" value="${esc(c.fin || '')}"></label><label class="field edt-nom"><span>Moment</span><input data-c="moment" value="${esc(c.moment || '')}" placeholder="Ex. : Ateliers"></label></div>
+      <div class="field"><span>${neuf ? 'Jours concernés' : 'Jours de cette case (plusieurs jours qui se suivent : case fusionnée)'}</span><div class="edt-chips">${L.days.map((d) => { const ok = neuf || (d === wd || x.seul) && pareil(d); return `<button type="button" class="edt-chip jour" data-act="edt-tog" data-d="${d}" aria-pressed="${sel.includes(d)}" ${ok ? '' : 'disabled title="Pas de créneau aux mêmes horaires ce jour-là"'}>${esc(cap(JOURS_NOMS[d]))}</button>`; }).join('')}</div></div>
+      ${!neuf && commune ? `<div class="field" role="radiogroup" aria-label="Portée des changements"><span>Appliquer les changements</span>
+        <label class="radio"><input type="radio" name="edt-portee" value="tous" ${portee === 'tous' ? 'checked' : ''}> à tous les jours qui suivent la journée type commune</label>
+        <label class="radio"><input type="radio" name="edt-portee" value="jours" ${portee === 'jours' ? 'checked' : ''}> seulement aux jours choisis ci-dessus</label></div>` : ''}
+      <label class="check"><input type="checkbox" data-commun ${c.commun ? 'checked' : ''}> Tous ensemble (décochez pour une activité par niveau)</label>
+      ${edtKeys(c).map(zone).join('')}
     </div>
-    <div class="dlg-foot"><a class="btn" href="#journaux/${m.id}" data-act="close-go">Modifier horaires et contenus</a><button class="btn primary" data-act="edt-save">Enregistrer</button></div>`;
-  dlg.showModal();
-  dlg.onclick = async (e) => {
-    const b = e.target.closest('[data-act]'); if (!b) return;
-    if (b.dataset.act === 'close') dlg.close();
-    else if (b.dataset.act === 'close-go') dlg.close();
-    else if (b.dataset.act === 'edt-save') {
-      $$('select[data-edt]', dlg).forEach((s) => { const k = s.dataset.edt; if (k === 'commun') { if (s.value) c.domaine = s.value; else delete c.domaine; } else { c.cells[k] = c.cells[k] || { texte: '', ateliers: [] }; if (s.value) c.cells[k].domaine = s.value; else delete c.cells[k].domaine; } });
-      await saveNow('journaux', m); dlg.close(); routes.edt();
+    <div class="dlg-foot">${neuf ? '' : '<button class="btn quiet danger" data-act="edt-del">Supprimer</button>'}<button class="btn primary" data-act="edt-save">Enregistrer</button></div>`;
+    $('.dlg-body', dlg).scrollTop = sc;
+  };
+  dlg.className = ''; dlg.style.width = 'min(760px, calc(100vw - 24px))'; dlg.innerHTML = '';
+  peindre(); dlg.showModal();
+  /* journées types visées : [{ md, s }], s = créneau à modifier ou à retirer. Crée la journée propre d'un jour s'il le faut. */
+  const cibles = (change) => {
+    const out = new Map(); const communs = L.days.filter((d) => !dayModel(d));
+    const tous = neuf ? communs.length && communs.every((d) => sel.includes(d)) : commune && (portee === 'tous' || communs.every((d) => sel.includes(d)));
+    if (tous) out.set(modele(), neuf ? null : x.c);
+    for (const d of sel) {
+      let md = dayModel(d); if (!md && tous) continue;
+      let s = neuf ? null : pareil(d).c; if (!neuf && !change(s)) continue;
+      if (!md) { md = edtMakeOwn(d); if (!neuf) s = jnSlots(md).find((y) => y.a === x.a && y.b === x.b).c; }
+      out.set(md, s);
     }
+    return out;
+  };
+  const finir = async (ms) => { S.ui.edtPortee = portee; for (const md of ms) await saveNow('journaux', md); dlg.close(); routes.edt(); };
+  const noms = (ds) => ds.map((d) => JOURS_NOMS[d]).join(', ');
+  dlg.onchange = (e) => { if (e.target.matches('[data-commun]')) { lire(); c.commun = e.target.checked; peindre(); } };
+  dlg.onclick = async (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act;
+    if (act === 'close') { dlg.close(); return; }
+    if (act === 'edt-tog') { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); return; }
+    lire();
+    if (act === 'edt-at-del' || act === 'edt-at-add') {
+      const k = b.closest('.edt-zone').dataset.zone; const ce = cell(k);
+      if (act === 'edt-at-del') { ce.ateliers = ce.ateliers.filter((id) => id !== b.dataset.id); peindre(); }
+      else openPicker(k === 'commun' ? null : k, (id) => { ce.ateliers = ce.ateliers || []; if (!ce.ateliers.includes(id)) ce.ateliers.push(id); peindre(); });
+      return;
+    }
+    if (!sel.length) { toast('Choisissez au moins un jour.'); return; }
+    if (act === 'edt-del') {
+      const tous = commune && portee === 'tous';
+      if (!confirm(`Supprimer « ${x.c.moment || 'ce créneau'} » ${tous ? 'de tous les jours qui suivent la journée type commune' : 'le ' + noms(sel)} ?`)) return;
+      const cs = cibles(() => true); cs.forEach((s, md) => { md.creneaux = md.creneaux.filter((z) => z !== s); });
+      await finir(cs.keys()); return;
+    }
+    if (act !== 'edt-save') return;
+    if (minOf(c.debut) == null || minOf(c.fin) == null || minOf(c.fin) <= minOf(c.debut)) { toast('Indiquez une heure de début et une heure de fin, dans l’ordre.'); return; }
+    if (!neuf) {
+      const pos = sel.map((d) => L.days.indexOf(d));
+      if (pos.some((p, i) => i && p !== pos[i - 1] + 1)) { toast('Pour fusionner, choisissez des jours qui se suivent.'); return; }
+      const autres = sel.filter((d) => edtSig(pareil(d).c) !== edtSig(x.c));
+      if (autres.length && !confirm(`Le contenu de ce créneau est différent : ${noms(autres)}. Le remplacer par celui-ci ?`)) return;
+    }
+    const pris = ['debut', 'fin', 'moment', 'commun', 'domaine', 'domaines', 'cells'];
+    const etat = (s) => JSON.stringify([s.debut, s.fin, edtSig(s)]); const cs = cibles((s) => etat(s) !== etat(c));
+    cs.forEach((s, md) => {
+      if (!s) { s = { id: uid() }; md.creneaux.push(s); }
+      for (const k of pris) { if (c[k] === undefined) delete s[k]; else s[k] = clone(c[k]); }
+      md.creneaux.sort((p, q) => (minOf(p.debut) ?? 1e4) - (minOf(q.debut) ?? 1e4));
+    });
+    const ms = new Set(cs.keys());
+    if (!neuf) {
+      const fin = (d) => jnSlots(dayModel(d) || modele()).filter((y) => y.a === minOf(c.debut) && y.b === minOf(c.fin));
+      for (const d of L.days) fin(d).forEach((y) => { const av = JSON.stringify(y.c.fus); edtFusSet(y.c, sel, sel); if (av !== JSON.stringify(y.c.fus)) ms.add(dayModel(d) || modele()); });
+    }
+    await finir(ms);
   };
 }
+/* fusionne d'un coup tous les créneaux identiques de jours qui se suivent, ou sépare tout */
+async function edtFuseAll(oui) {
+  const ms = new Set(edtDays().map((d) => dayModel(d) || modele())); ms.forEach((m) => (m.creneaux || []).forEach((c) => { delete c.fus; }));
+  if (oui) {
+    const { cols } = edtLayout(); const faits = new Set();
+    cols.forEach((col, i) => col.cs.filter((x) => x.seul).forEach((x) => {
+      if (faits.has(col.wd + '|' + x.c.id)) return; const g = [col.wd]; const cs = new Set([x.c]);
+      for (let j = i + 1; j < cols.length; j++) { const y = cols[j].cs.find((z) => z.seul && z.a === x.a && z.b === x.b && edtSig(z.c) === edtSig(x.c)); if (!y) break; g.push(cols[j].wd); cs.add(y.c); faits.add(cols[j].wd + '|' + y.c.id); }
+      if (g.length > 1) cs.forEach((c) => { c.fus = [...(c.fus || []), g]; });
+    }));
+  }
+  for (const m of ms) await saveNow('journaux', m);
+  routes.edt();
+}
+const edtLegHTML = () => `<div class="edt-leg">${EDT_CATS.map((c) => `<span><i style="background:${c.col}"></i>${esc(c.nom)}</span>`).join('')}</div>`;
+/* impression : réduit la grille juste ce qu'il faut pour tenir sur une page A4 en paysage */
+function edtPrint() {
+  const W = 1000, H = 660; const root = $('#print-root');
+  const html = `<div class="pr edt-pr">${prHead('Emploi du temps', anneeCourante() ? anneeCourante().nom : '')}${edtGridHTML(true)}${edtLegHTML()}</div>`;
+  root.innerHTML = html; root.style.cssText = 'display:block;position:absolute;left:0;top:0;visibility:hidden';
+  const el = $('.edt-pr', root); let z = 1;
+  for (; z > 0.5; z -= 0.02) { el.style.width = W / z + 'px'; if (el.getBoundingClientRect().height * z <= H) break; }
+  root.style.cssText = '';
+  printHTML(html.replace('class="pr edt-pr"', `class="pr edt-pr" style="width:${(W / z).toFixed(0)}px;zoom:${z.toFixed(2)}"`));
+}
 routes.edt = function viewEdt() {
-  const v = edtVolumes();
+  const v = edtVolumes(); const { blocs } = edtLayout(); const fus = blocs.some((b) => b.days.length > 1);
   main.innerHTML = `
   <header class="page-head"><h1>Emploi du temps</h1>
-    <div class="actions"><button class="btn" data-act="edt-print">Imprimer</button></div></header>
-  <p class="lead muted">La semaine type, jour par jour. Chaque jour part de la journée type commune ou de sa propre journée type : les nouveaux cahiers journaux de ce jour en reprennent les horaires et les contenus.</p>
-  <div class="edt-wrap">${edtGridHTML(1.5)}</div>
-  <div class="edt-leg">${EDT_CATS.map((c) => `<span><i style="background:${c.col}"></i>${esc(c.nom)}</span>`).join('')}</div>
+    <div class="actions"><button class="btn primary" data-act="edt-new">${I.plus} Ajouter un créneau</button><button class="btn" data-act="edt-fuse">Fusionner les cases identiques</button>${fus ? '<button class="btn" data-act="edt-unfuse">Tout séparer</button>' : ''}<button class="btn" data-act="edt-print">Imprimer</button></div></header>
+  <p class="lead muted">La semaine type, jour par jour. Touchez une case pour la modifier : horaires, activité, domaines, modalité, commentaire, fusion avec les jours voisins. Les nouveaux cahiers journaux reprennent les horaires et les contenus de leur jour.</p>
+  <div class="edt-wrap">${edtGridHTML()}</div>
+  ${edtLegHTML()}
   <h2 class="sec-title">Volumes horaires par semaine</h2>
   <div class="edt-volwrap">${edtVolumesHTML(v)}${edtChecksHTML(v)}</div>`;
   main.onclick = async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const wd = +b.dataset.wd; const act = b.dataset.act;
     if (act === 'edt-slot') edtSlotDialog(wd, b.dataset.cid);
+    else if (act === 'edt-new') edtSlotDialog(wd || 0, null);
+    else if (act === 'edt-fuse') edtFuseAll(true);
+    else if (act === 'edt-unfuse') edtFuseAll(false);
     else if (act === 'edt-perso') {
-      const base = modele(); const m = JSON.parse(JSON.stringify(base));
-      Object.assign(m, { id: 'modele-' + wd, jourSemaine: wd, titre: 'Journée type du ' + JOURS_NOMS[wd], createdAt: Date.now(), updatedAt: Date.now() });
-      m.creneaux.forEach((c) => { c.id = uid(); });
-      S.journaux.push(m); await saveNow('journaux', m);
+      const m = edtMakeOwn(wd); await saveNow('journaux', m);
       toast(`Le ${JOURS_NOMS[wd]} a maintenant sa propre journée type.`); location.hash = '#journaux/' + m.id;
     } else if (act === 'edt-drop') {
       const m = dayModel(wd); if (!m || !confirm(`Supprimer la journée type du ${JOURS_NOMS[wd]} ? Ce jour suivra de nouveau la journée type commune.`)) return;
       await flushSaves(); await DB.del('journaux', m.id); S.journaux = S.journaux.filter((x) => x !== m); routes.edt();
-    } else if (act === 'edt-print') {
-      const vv = edtVolumes();
-      printHTML(`<div class="pr edt-pr">${prHead('Emploi du temps', anneeCourante() ? anneeCourante().nom : '')}${edtGridHTML(1.0, true)}<div class="edt-leg">${EDT_CATS.map((c) => `<span><i style="background:${c.col}"></i>${esc(c.nom)}</span>`).join('')}</div><div class="edt-pr-vol"><div class="pr-title" style="font-size:16px;margin:0 0 8px">Volumes horaires par semaine</div>${edtVolumesHTML(vv)}</div></div>`);
-    }
+    } else if (act === 'edt-print') edtPrint();
   };
 };
 
