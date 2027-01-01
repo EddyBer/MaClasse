@@ -1,5 +1,5 @@
 """Outils communs des tests : serveur local sur dist/, navigateur Chromium (Playwright)."""
-import asyncio, json, os, pathlib, subprocess, time
+import asyncio, json, os, pathlib, socket, subprocess, time
 HERE = pathlib.Path(__file__).resolve().parent
 DIST = HERE.parent / 'dist'
 FIX = HERE / 'fixtures'
@@ -11,7 +11,7 @@ CHROMIUM = NAV == 'chromium'
 async def lancer(p):
     if CHROMIUM: return await (p.chromium.launch(executable_path=CHROME) if CHROME else p.chromium.launch())
     return await getattr(p, NAV).launch()
-PORT = 8765
+PORT = int(os.environ.get('PORT_TEST') or 8765)   # un port par test lancé en parallèle (run_tests.py)
 URL = f'http://localhost:{PORT}/index.html'
 LISTE="Léa\nNoah\nINÈS\nMARTIN Jules\nSacha MS\nRose-Marie\nTimothée MS\nZoé GS\nAdam GS\nLOUIS-ÉTIENNE GS\nMaëlys MS"
 INIT = r"""
@@ -33,7 +33,11 @@ TREE = """async()=>{const root=await navigator.storage.getDirectory();let d;try{
 const out=[];async function walk(h,p){for await (const [n,c] of h.entries()){if(c.kind==='directory')await walk(c,p+n+'/');else out.push(p+n)}}await walk(d,'');return out.sort()}"""
 def server():
     p = subprocess.Popen(['python3', '-m', 'http.server', str(PORT)], cwd=DIST, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(0.8); return p
+    for _ in range(100):   # attend que le serveur réponde
+        if p.poll() is not None: raise RuntimeError(f'le serveur de test n’a pas démarré (port {PORT} occupé ?)')
+        try: socket.create_connection(('localhost', PORT), 0.2).close(); return p
+        except OSError: time.sleep(0.1)
+    p.terminate(); raise RuntimeError('le serveur de test ne répond pas')
 def check(cond, msg):
     """Vérification : arrête le test avec un message clair si la condition est fausse."""
     if not cond: raise AssertionError(msg)

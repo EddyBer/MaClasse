@@ -32,6 +32,7 @@ Chaque modification envoyée sur la branche `main` déclenche, sur GitHub :
 3. la publication du site, **seulement si tous les tests sont réussis avec les deux moteurs**.
 
 Une branche autre que `main` lance les tests sans publier : pratique pour essayer une modification.
+Si `main` avance ensuite exactement jusqu'à ce commit, il est publié sans refaire les tests.
 
 Le suivi se trouve dans l'onglet **Actions** du dépôt. Les PDF produits par les tests y sont téléchargeables
 (« exports-pdf ») pour vérifier la mise en page.

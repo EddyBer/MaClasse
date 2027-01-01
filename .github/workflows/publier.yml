@@ -1,5 +1,6 @@
 # Assemble Ma classe, lance les tests avec le moteur de Chrome et celui de Safari (iPad),
 # puis publie le site si tout est réussi (branche main seulement).
+# Un code déjà validé sur une branche d'essai (exactement le même commit) n'est pas testé une seconde fois.
 # Réglage nécessaire une seule fois : Settings › Pages › Source : « GitHub Actions ».
 name: Tester et publier
 
@@ -11,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -19,8 +21,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  deja:
+    name: Déjà validé ?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      valide: ${{ steps.chercher.outputs.valide }}
+    steps:
+      # Cherche une exécution complète et réussie de ce même fichier, pour ce même commit, dans ce dépôt.
+      # Au moindre doute (API muette, lancement à la main, demande de fusion), on relance tous les tests.
+      - id: chercher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          valide=non
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/publier.yml/runs?head_sha=${GITHUB_SHA}&event=push&status=success" \
+              --jq "[.workflow_runs[] | select(.head_sha == \"${GITHUB_SHA}\" and .head_branch != \"main\" and .head_repository.full_name == \"${GITHUB_REPOSITORY}\" and .conclusion == \"success\")] | length") || n=0
+            if [ "${n:-0}" -gt 0 ] 2>/dev/null; then valide=oui; fi
+          fi
+          echo "valide=${valide}" >> "${GITHUB_OUTPUT}"
+          echo "Commit ${GITHUB_SHA::7} déjà validé sur une branche d'essai : ${valide}" | tee -a "${GITHUB_STEP_SUMMARY}"
+
   tester:
     name: Tests (${{ matrix.nom }})
+    needs: deja
+    if: needs.deja.outputs.valide != 'oui'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -35,14 +61,13 @@ jobs:
       NAVIGATEUR: ${{ matrix.navigateur }}
     steps:
       # Le dépôt utilise des identifiants SHA-256, que actions/checkout ne sait pas récupérer :
-      # on clone donc avec git directement (dépôt public, pas besoin de jeton).
+      # on prend donc avec git le commit exact à tester (dépôt public, pas besoin de jeton).
       - name: Récupérer le code
         run: |
-          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://github.com/${GITHUB_REPOSITORY}.git" . 2>/dev/null \
-            || git clone --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" .
-          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
-            git fetch --depth 1 origin "${GITHUB_REF}" && git checkout -q FETCH_HEAD
-          fi
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
           git log -1 --format='%h %s'
       - uses: actions/setup-python@v6
         with:
@@ -66,20 +91,38 @@ jobs:
           path: tests/sortie/
           retention-days: 14
           if-no-files-found: ignore
-      - name: Préparer la publication
-        if: matrix.navigateur == 'chromium' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: dist
 
   publier:
     name: Publier le site
-    needs: tester
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [deja, tester]
+    # publié seulement si les tests viennent de réussir, ou si ce commit était déjà validé
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && needs.deja.result == 'success'
+      && (needs.tester.result == 'success' || (needs.tester.result == 'skipped' && needs.deja.outputs.valide == 'oui'))
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deploiement.outputs.page_url }}
     steps:
+      - name: Récupérer le code
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          git log -1 --format='%h %s'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Assembler le site
+        run: |
+          export VERSION="$(TZ=Europe/Paris date +%Y.%m.%d)-${GITHUB_SHA::7}"
+          export DATE="$(TZ=Europe/Paris date +%d/%m/%Y)"
+          python build.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
       - id: deploiement
         uses: actions/deploy-pages@v5

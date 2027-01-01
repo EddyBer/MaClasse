@@ -39,6 +39,10 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
 ## Publication
 
 - Un envoi sur `main` : tests avec les deux moteurs, puis publication **seulement si tout est vert**.
+- `run_tests.py` lance 4 tests à la fois (`PARALLELE=1` pour l'un après l'autre ; un port par test, `PORT_TEST`).
+  En cours de travail, ne lancer que les tests concernés ; la série complète tourne sur GitHub avant de publier.
+- **Un commit déjà vert sur une branche d'essai n'est pas retesté sur `main`** (tâche « Déjà validé ? ») : il faut
+  avancer `main` en `--ff-only`, sans nouveau commit. Lancer le workflow à la main refait tous les tests.
 - Une autre branche : tests sans publication. Pour une modification risquée, passer par une branche
   `essai/...`, attendre le vert des deux moteurs (`gh run list -R EddyBer/MaClasse`), puis avancer `main`.
 - Le dépôt utilise des identifiants d'objets **SHA-256** : le workflow clone avec git au lieu de `actions/checkout`.
