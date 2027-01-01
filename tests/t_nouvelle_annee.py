@@ -82,7 +82,8 @@ async def main():
             check([bool(e.get('photo')) for e in d['settings']['classes'][0]['eleves'] if e.get('parti')] == [True, True], 'case décochée : photos des élèves partis gardées')
             await pg.click('.ps-old summary'); await pg.click('[data-act=ps-old-del]'); await pg.wait_for_timeout(500); await va(pg, '#corbeille'); await pg.locator('.corb li').filter(has_text='Ancienne classe').locator('[data-act=co-rest]').click(); await pg.wait_for_timeout(600)
             check(len((await pg.evaluate(LIRE))['settings']['classes']) == 1, 'ancienne classe : corbeille puis restauration')
-            await pg.set_viewport_size({'width': 390, 'height': 800}); await va(pg, '#annee'); check(await pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1'), 'utilisable sur un petit écran')
+            await pg.set_viewport_size({'width': 390, 'height': 800}); await va(pg, '#annee'); trop = await pg.evaluate("document.documentElement.scrollWidth<=innerWidth+1?[]:[document.documentElement.scrollWidth,...[...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>e.tagName+'.'+e.className+' '+Math.round(e.getBoundingClientRect().right))].slice(0,12)")
+            check(not trop, f'utilisable sur un petit écran {trop or ""}')
             check(not errs, 'aucune erreur JavaScript : ' + ' | '.join(errs)); await b.close()
 
             # ---- deux appareils : préparé sur l'ordinateur, la rentrée arrive sur l'iPad ----

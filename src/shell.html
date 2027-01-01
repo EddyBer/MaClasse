@@ -823,7 +823,10 @@ body.journee-on .sheet{margin:0;border-radius:0;border:0;padding:18px clamp(14px
 .ps-sec h2{margin:0 0 12px}
 .ps-sec>.field{margin:14px 0}
 .ps-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-bottom:10px}
-.ps-txt{flex:1;min-width:min(100%,280px)}
+.ps-row>.field{min-width:0;max-width:100%}
+.ps-row select,.ps-row input,.ps-row textarea{max-width:100%;min-width:0;box-sizing:border-box}
+.ps-el select{max-width:60%;min-width:0}
+.ps-row>.ps-txt{flex:1;min-width:min(100%,280px)}
 .ps-vac{list-style:none;padding:0;margin:8px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:6px 18px;font-size:14px}
 .ps-grp{margin:0 0 20px}
 .ps-grp h3{font-size:16px;margin:0 0 8px}
