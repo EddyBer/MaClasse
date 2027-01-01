@@ -6636,15 +6636,20 @@ routes.periode = function viewPeriode() {
    Emploi du temps : journées types par jour de la semaine, vue de la semaine, volumes horaires
    ===================================================================== */
 const EDT_CATS = [
-  ...PROGRAMME.map((d) => ({ key: d.key, nom: d.court, officiel: d.titre, col: domCol(d.key) })),
-  { key: 'ateliers', nom: 'Ateliers (plusieurs domaines)', col: '#E9E2D2' },
-  { key: 'vie', nom: 'Accueil, rituels, vie de classe', col: '#E4DEEF' },
-  { key: 'sieste', nom: 'Sieste et repos', col: '#D6E2EE' },
-  { key: 'recre', nom: 'Récréation', col: '#EFE8DA' },
+  ...PROGRAMME.map((d) => ({ key: d.key, nom: d.court, officiel: d.titre })),
+  { key: 'ateliers', nom: 'Ateliers (plusieurs domaines)' },
+  { key: 'vie', nom: 'Accueil, rituels, vie de classe' },
+  { key: 'sieste', nom: 'Sieste et temps calme' },
+  { key: 'recre', nom: 'Récréation' },
+  { key: 'pause', nom: 'Pause méridienne (hors temps de classe)' },
 ];
+/* couleur d'une case : choisie par la maîtresse (c.couleur), jamais déduite des domaines */
+const EDT_COULEURS = [['#F5BCAE', 'Corail'], ['#F2B8C6', 'Rose'], ['#F7CFA0', 'Abricot'], ['#F1DE9A', 'Jaune'], ['#D5E3A4', 'Vert tilleul'], ['#BFE3C4', 'Vert'], ['#B5E0DC', 'Turquoise'], ['#B8D8F2', 'Bleu ciel'], ['#BBCFF4', 'Bleu'], ['#CFC6F0', 'Violet'], ['#E3C9EC', 'Mauve'], ['#DDD3C2', 'Sable']];
+const edtCouleur = (c) => (/^#[0-9a-f]{6}$/i.test(c.couleur || '') ? c.couleur.toUpperCase() : '');
+const edtFonce = (h) => { const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); return 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2] < 130; };
 const edtCatOf = (k) => EDT_CATS.find((c) => c.key === k) || null;
 const EDT_GUESS = [
-  ['recre', /r[ée]cr[ée]/], ['sieste', /sieste|repos/], ['physique', /motricit|activit[ée]s? physique|sport|danse|parcours|jeux? collectif|gym|piscine|v[ée]lo/],
+  ['pause', /m[ée]ridien/], ['recre', /r[ée]cr[ée]/], ['sieste', /sieste|repos|^(?!.*atelier).*temps calme/], ['physique', /motricit|activit[ée]s? physique|sport|danse|parcours|jeux? collectif|gym|piscine|v[ée]lo/],
   ['vie', /accueil|rituel|appel|habillage|hygi[èe]ne|toilette|cantine|repas|go[uû]ter|passage|rangement/],
   ['langage', /langage|phonolog|lecture|album|graphisme|[ée]criture|vocabulaire|conte|comptine|po[ée]sie|pr[ée]nom/],
   ['maths', /math|nombre|compt|forme|grandeur|num[ée]ra|quantit/], ['arts', /art|peinture|dessin|musique|chant|chorale|modelage/],
@@ -6669,7 +6674,6 @@ function edtAuto(c, k) {
   return [g || 'autres'];
 }
 function edtDoms(c, code) { const k = c.commun ? 'commun' : code; const ch = edtChosen(c, k); return ch.length ? ch : edtAuto(c, k); }
-const edtBg = (ks) => (ks.length < 2 ? (edtCatOf(ks[0]) || {}).col || '#EEEEEE' : '#FFFDF8'); /* plusieurs domaines : fond neutre, chaque nom porte sa couleur */
 const edtDays = () => [...S.settings.jours].filter((d) => d >= 1 && d <= 6).sort((a, b) => a - b);
 const fmtHM = (m) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
 const fmtDur = (x) => { const m = Math.round(x); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}` : `${m} min`; };
@@ -6680,6 +6684,7 @@ function edtVolumes() {
   for (const wd of edtDays()) {
     const half = { am: 0, pm: 0 }; const physDay = {};
     for (const x of edtSlots(wd)) {
+      if (lv.length && lv.every((l) => edtDoms(x.c, l.code)[0] === 'pause')) continue; /* pas du temps de classe */
       const d = x.b - x.a;
       /* plusieurs domaines dans une activité : la durée est partagée à parts égales */
       for (const l of lv) { const ks = edtDoms(x.c, l.code); ks.forEach((k) => { vol[l.code][k] = (vol[l.code][k] || 0) + d / ks.length; }); tot[l.code] += d; if (ks.includes('physique')) physDay[l.code] = true; }
@@ -6691,7 +6696,7 @@ function edtVolumes() {
   return { lv, vol, tot, phys, recre };
 }
 /* ---- fusion entre jours : chaque créneau porte ses groupes de jours fusionnés, c.fus = [[1, 2], [4, 5]] ---- */
-const edtSig = (c) => JSON.stringify([c.moment || '', !!c.commun, edtKeys(c).map((k) => [String(edtCell(c, k).texte || '').trim(), edtCell(c, k).ateliers || [], edtDoms(c, k), edtCell(c, k).modalites || [], String(edtCell(c, k).note || '').trim()])]);
+const edtSig = (c) => JSON.stringify([c.moment || '', !!c.commun, edtCouleur(c), edtKeys(c).map((k) => [String(edtCell(c, k).texte || '').trim(), edtCell(c, k).ateliers || [], edtDoms(c, k), edtCell(c, k).modalites || [], String(edtCell(c, k).note || '').trim()])]);
 const edtFusHas = (c, d1, d2) => (c.fus || []).some((g) => g.includes(d1) && g.includes(d2));
 function edtFusSet(c, retirer, groupe) {
   const g = (c.fus || []).map((x) => x.filter((d) => !retirer.includes(d))).filter((x) => x.length > 1);
@@ -6731,11 +6736,11 @@ function edtLayout() {
 }
 function edtActHTML(c, k, pr) {
   const cell = edtCell(c, k); const ks = edtDoms(c, k); const tx = String(cell.texte || '').trim(); const note = String(cell.note || '').trim();
-  const off = ks.map(edtCatOf).filter((z) => z && (z.officiel || ks.length > 1)).map((z) => (ks.length > 1 ? `<span class="edt-pas" style="background:${z.col}">${esc(z.officiel || z.nom)}</span>` : esc(z.officiel)));
+  const off = ks.map((z) => (edtCatOf(z) || {}).officiel).filter(Boolean);
   const ats = (cell.ateliers || []).map(findAtelier).filter(Boolean).map((a) => a.titre);
   const mods = edtMods(cell);
   return `${mods.length ? `<span class="edt-mod">${esc(mods.map((z) => z[1]).join(' · '))}</span>` : ''}${tx ? `<span class="edt-tx">${nl2br(tx)}</span>` : ''}${ats.length ? `<span class="edt-tx">${esc(ats.join(' · '))}</span>` : ''}
-    ${off.length ? `<span class="edt-off">${off.join('')}</span>` : !pr && (ks[0] === 'ateliers' || ks[0] === 'autres') ? '<span class="edt-off todo">Domaines à préciser</span>' : ''}
+    ${off.length ? `<span class="edt-off">${off.map(esc).join('<br>')}</span>` : !pr && (ks[0] === 'ateliers' || ks[0] === 'autres') ? '<span class="edt-off todo">Domaines à préciser</span>' : ''}
     ${note ? `<span class="edt-note">${nl2br(note)}</span>` : ''}`;
 }
 function edtGridHTML(pr = false) {
@@ -6749,10 +6754,10 @@ function edtGridHTML(pr = false) {
   const bloc = ({ days: ds, x }) => {
     const c = x.c; const i = days.indexOf(ds[0]); const j = days.indexOf(ds[ds.length - 1]);
     const c1 = debutCol[i] + (x.seul ? 0 : x.lane); const c2 = x.seul ? debutCol[j] + cols[j].lanes : c1 + 1;
-    const ks = c.commun ? edtDoms(c, 'commun') : null; const tag = pr ? 'div' : 'button';
+    const hach = c.commun && ['recre', 'pause'].includes(edtDoms(c, 'commun')[0]); const coul = edtCouleur(c); const tag = pr ? 'div' : 'button';
     const inner = c.commun ? edtActHTML(c, 'commun', pr)
-      : `<span class="edt-lv">${lv.map((l) => `<span class="edt-l" style="--lc:${esc(l.couleur)};background:${edtBg(edtDoms(c, l.code))}"><b>${esc(l.code)}</b>${edtActHTML(c, l.code, pr)}</span>`).join('')}</span>`;
-    return `<${tag} class="edt-b${ks && ks[0] === 'recre' ? ' recre' : ''}${c.commun ? '' : ' multi'}${ds.length > 1 ? ' fus' : ''}" data-wd="${ds[0]}" data-jours="${ds.join(' ')}" ${pr ? '' : `data-act="edt-slot" data-cid="${esc(c.id)}"`} style="grid-row:${row(x.a)}/${row(x.b)};grid-column:${c1}/${c2};${ks ? `background:${edtBg(ks)}` : ''}">
+      : `<span class="edt-lv">${lv.map((l) => `<span class="edt-l" style="--lc:${esc(l.couleur)}"><b>${esc(l.code)}</b>${edtActHTML(c, l.code, pr)}</span>`).join('')}</span>`;
+    return `<${tag} class="edt-b${hach && !coul ? ' recre' : ''}${coul && edtFonce(coul) ? ' fonce' : ''}${ds.length > 1 ? ' fus' : ''}" data-wd="${ds[0]}" data-jours="${ds.join(' ')}" ${pr ? '' : `data-act="edt-slot" data-cid="${esc(c.id)}"`} style="grid-row:${row(x.a)}/${row(x.b)};grid-column:${c1}/${c2};${coul ? `background:${coul}` : ''}">
       <span class="edt-h"><b>${esc(c.moment || 'Sans titre')}</b><i>${esc(c.debut || '')}${c.fin ? ' – ' + esc(c.fin) : ''}</i></span>${inner}</${tag}>`;
   };
   return `<div class="edt-grid" style="grid-template-columns:${pr ? 40 : 52}px ${cols.map((c) => `repeat(${c.lanes},minmax(0,${(1 / c.lanes).toFixed(3)}fr))`).join(' ')};grid-template-rows:auto ${rows} auto;${pr ? '' : `min-width:${52 + days.length * 190}px`}">
@@ -6765,10 +6770,10 @@ function edtGridHTML(pr = false) {
   </div>`;
 }
 function edtVolumesHTML(v) {
-  const cats = EDT_CATS.concat([{ key: 'autres', nom: 'Domaine à préciser', col: '#EEE' }]).filter((c) => v.lv.some((l) => v.vol[l.code][c.key]));
+  const cats = EDT_CATS.concat([{ key: 'autres', nom: 'Domaine à préciser' }]).filter((c) => v.lv.some((l) => v.vol[l.code][c.key]));
   const nb = edtDays().length;
   return `<table class="edt-vol"><thead><tr><th>Domaine</th>${v.lv.map((l) => `<th><span class="edt-dot" style="background:${esc(l.couleur)}"></span>${esc(l.nom)}</th>`).join('')}</tr></thead><tbody>
-    ${cats.map((c) => `<tr><th><span class="edt-sw" style="background:${c.col}"></span>${esc(c.nom)}</th>${v.lv.map((l) => { const m = v.vol[l.code][c.key] || 0; return `<td>${m ? `<b>${fmtDur(m)}</b> <small>${Math.round((m / Math.max(1, v.tot[l.code])) * 100)} %</small>` : '<span class="muted">—</span>'}</td>`; }).join('')}</tr>`).join('')}
+    ${cats.map((c) => `<tr><th>${esc(c.nom)}</th>${v.lv.map((l) => { const m = v.vol[l.code][c.key] || 0; return `<td>${m ? `<b>${fmtDur(m)}</b> <small>${Math.round((m / Math.max(1, v.tot[l.code])) * 100)} %</small>` : '<span class="muted">—</span>'}</td>`; }).join('')}</tr>`).join('')}
     </tbody><tfoot><tr><th>Temps de classe par semaine (${plural(nb, 'jour', 'jours')})</th>${v.lv.map((l) => `<td><b>${fmtDur(v.tot[l.code])}</b></td>`).join('')}</tr></tfoot></table>`;
 }
 function edtChecksHTML(v) {
@@ -6808,7 +6813,7 @@ function edtSlotDialog(wd, cid) {
       <label class="field"><span>Activité</span><textarea rows="2" data-tx placeholder="Ce que font les élèves">${esc(ce.texte || '')}</textarea></label>
       <div class="edt-chips">${ats.map((a) => `<span class="chip">${esc(a.titre)}<button type="button" class="chip-x" data-act="edt-at-del" data-id="${a.id}" aria-label="Retirer l’atelier ${esc(a.titre)}">×</button></span>`).join('')}<button type="button" class="add-link" data-act="edt-at-add">+ atelier</button></div>
       <div class="field"><span>Modalité</span><div class="edt-chips">${EDT_MODS.map(([z, n]) => `<button type="button" class="edt-chip mod" data-act="edt-tog" data-k="${z}" aria-pressed="${(ce.modalites || []).includes(z)}">${n}</button>`).join('')}</div></div>
-      <div class="field"><span>Domaines (un ou plusieurs)</span><div class="edt-chips">${EDT_CATS.map((z) => `<button type="button" class="edt-chip dom" data-act="edt-tog" data-k="${z.key}" aria-pressed="${ch.includes(z.key)}" style="--c:${z.col}">${esc(z.officiel || z.nom)}</button>`).join('')}</div>
+      <div class="field"><span>Domaines (un ou plusieurs)</span><div class="edt-chips">${EDT_CATS.map((z) => `<button type="button" class="edt-chip dom" data-act="edt-tog" data-k="${z.key}" aria-pressed="${ch.includes(z.key)}">${esc(z.officiel || z.nom)}</button>`).join('')}</div>
       <small class="muted">${auto.length ? `Sans choix, deviné automatiquement : ${esc(auto.join(', '))}.` : 'Sans choix, le domaine est deviné d’après le nom et l’activité.'}</small></div>
       <label class="field"><span>Commentaire</span><textarea rows="2" data-note placeholder="Organisation, lieu, intervenant…">${esc(ce.note || '')}</textarea></label></div>`;
   };
@@ -6828,6 +6833,8 @@ function edtSlotDialog(wd, cid) {
     dlg.innerHTML = `<div class="dlg-head"><h2>${neuf ? 'Ajouter un créneau' : 'Modifier le créneau'}</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
     <div class="dlg-body edt-dlg">
       <div class="edt-hor"><label class="field"><span>Début</span><input type="time" data-c="debut" value="${esc(c.debut || '')}"></label><label class="field"><span>Fin</span><input type="time" data-c="fin" value="${esc(c.fin || '')}"></label><label class="field edt-nom"><span>Moment</span><input data-c="moment" value="${esc(c.moment || '')}" placeholder="Ex. : Ateliers"></label></div>
+      <div class="field"><span>Couleur de la case</span><div class="edt-chips edt-couls" role="radiogroup" aria-label="Couleur de la case">${[['', 'Sans couleur'], ...EDT_COULEURS].map(([h, n]) => `<button type="button" role="radio" class="edt-coul${h ? '' : ' sans'}" data-act="edt-coul" data-h="${h}" aria-checked="${edtCouleur(c) === h}" aria-label="${n}" title="${n}" style="${h ? `background:${h}` : ''}"></button>`).join('')}
+        <label class="edt-autre${edtCouleur(c) && !EDT_COULEURS.some(([h]) => h === edtCouleur(c)) ? ' on' : ''}"><input type="color" data-coul value="${(edtCouleur(c) || '#F5BCAE').toLowerCase()}"> Autre couleur</label></div></div>
       <div class="field"><span>${neuf ? 'Jours concernés' : 'Jours de cette case (plusieurs jours qui se suivent : case fusionnée)'}</span><div class="edt-chips">${L.days.map((d) => { const ok = neuf || (d === wd || x.seul) && pareil(d); return `<button type="button" class="edt-chip jour" data-act="edt-tog" data-d="${d}" aria-pressed="${sel.includes(d)}" ${ok ? '' : 'disabled title="Pas de créneau aux mêmes horaires ce jour-là"'}>${esc(cap(JOURS_NOMS[d]))}</button>`; }).join('')}</div></div>
       ${!neuf && commune ? `<div class="field" role="radiogroup" aria-label="Portée des changements"><span>Appliquer les changements</span>
         <label class="radio"><input type="radio" name="edt-portee" value="tous" ${portee === 'tous' ? 'checked' : ''}> à tous les jours qui suivent la journée type commune</label>
@@ -6855,12 +6862,13 @@ function edtSlotDialog(wd, cid) {
   };
   const finir = async (ms) => { S.ui.edtPortee = portee; for (const md of ms) await saveNow('journaux', md); dlg.close(); routes.edt(); };
   const noms = (ds) => ds.map((d) => JOURS_NOMS[d]).join(', ');
-  dlg.onchange = (e) => { if (e.target.matches('[data-commun]')) { lire(); c.commun = e.target.checked; peindre(); } };
+  dlg.onchange = (e) => { if (e.target.matches('[data-coul]')) { lire(); c.couleur = e.target.value.toUpperCase(); peindre(); } else if (e.target.matches('[data-commun]')) { lire(); c.commun = e.target.checked; peindre(); } };
   dlg.onclick = async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act;
     if (act === 'close') { dlg.close(); return; }
     if (act === 'edt-tog') { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); return; }
     lire();
+    if (act === 'edt-coul') { if (b.dataset.h) c.couleur = b.dataset.h; else delete c.couleur; peindre(); return; }
     if (act === 'edt-at-del' || act === 'edt-at-add') {
       const k = b.closest('.edt-zone').dataset.zone; const ce = cell(k);
       if (act === 'edt-at-del') { ce.ateliers = ce.ateliers.filter((id) => id !== b.dataset.id); peindre(); }
@@ -6882,7 +6890,7 @@ function edtSlotDialog(wd, cid) {
       const autres = sel.filter((d) => edtSig(pareil(d).c) !== edtSig(x.c));
       if (autres.length && !confirm(`Le contenu de ce créneau est différent : ${noms(autres)}. Le remplacer par celui-ci ?`)) return;
     }
-    const pris = ['debut', 'fin', 'moment', 'commun', 'domaine', 'domaines', 'cells'];
+    const pris = ['debut', 'fin', 'moment', 'commun', 'couleur', 'domaine', 'domaines', 'cells'];
     const etat = (s) => JSON.stringify([s.debut, s.fin, edtSig(s)]); const cs = cibles((s) => etat(s) !== etat(c));
     cs.forEach((s, md) => {
       if (!s) { s = { id: uid() }; md.creneaux.push(s); }
@@ -6911,11 +6919,10 @@ async function edtFuseAll(oui) {
   for (const m of ms) await saveNow('journaux', m);
   routes.edt();
 }
-const edtLegHTML = () => `<div class="edt-leg">${EDT_CATS.map((c) => `<span><i style="background:${c.col}"></i>${esc(c.nom)}</span>`).join('')}</div>`;
 /* impression : réduit la grille juste ce qu'il faut pour tenir sur une page A4 en paysage */
 function edtPrint() {
   const W = 1000, H = 660; const root = $('#print-root');
-  const html = `<div class="pr edt-pr">${prHead('Emploi du temps', anneeCourante() ? anneeCourante().nom : '')}${edtGridHTML(true)}${edtLegHTML()}</div>`;
+  const html = `<div class="pr edt-pr">${prHead('Emploi du temps', anneeCourante() ? anneeCourante().nom : '')}${edtGridHTML(true)}</div>`;
   root.innerHTML = html; root.style.cssText = 'display:block;position:absolute;left:0;top:0;visibility:hidden';
   const el = $('.edt-pr', root); let z = 1;
   for (; z > 0.5; z -= 0.02) { el.style.width = W / z + 'px'; if (el.getBoundingClientRect().height * z <= H) break; }
@@ -6927,9 +6934,8 @@ routes.edt = function viewEdt() {
   main.innerHTML = `
   <header class="page-head"><h1>Emploi du temps</h1>
     <div class="actions"><button class="btn primary" data-act="edt-new">${I.plus} Ajouter un créneau</button><button class="btn" data-act="edt-fuse">Fusionner les cases identiques</button>${fus ? '<button class="btn" data-act="edt-unfuse">Tout séparer</button>' : ''}<button class="btn" data-act="edt-print">Imprimer</button></div></header>
-  <p class="lead muted">La semaine type, jour par jour. Touchez une case pour la modifier : horaires, activité, domaines, modalité, commentaire, fusion avec les jours voisins. Les nouveaux cahiers journaux reprennent les horaires et les contenus de leur jour.</p>
+  <p class="lead muted">La semaine type, jour par jour. Touchez une case pour la modifier : horaires, activité, couleur, domaines, modalité, commentaire, fusion avec les jours voisins. Les nouveaux cahiers journaux reprennent les horaires et les contenus de leur jour.</p>
   <div class="edt-wrap">${edtGridHTML()}</div>
-  ${edtLegHTML()}
   <h2 class="sec-title">Volumes horaires par semaine</h2>
   <div class="edt-volwrap">${edtVolumesHTML(v)}${edtChecksHTML(v)}</div>`;
   main.onclick = async (e) => {

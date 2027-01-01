@@ -125,8 +125,12 @@ async def main():
                 z = pg.locator(f'#dlg .edt-zone[data-zone={niv}]'); await z.locator('[data-tx]').fill(tx); await z.locator('[data-note]').fill(note)
                 for k in doms: await z.locator(f'.dom[data-k={k}]').click()
                 await z.locator(f'.mod[data-k={mod}]').click()
+            await pg.click('#dlg .edt-coul[data-h="#BFE3C4"]')
             await pg.evaluate("document.querySelector('#dlg .dlg-body').scrollTop=0"); await pg.wait_for_timeout(200)
             await shot(pg, 'edt-modifier', '#dlg'); await garder()
+            for wd, tx, h in [(1, 'Accueil', '#CFC6F0'), (1, 'Regroupement', '#CFC6F0'), (1, '10:35 –', '#F7CFA0'), (1, 'Lecture offerte', '#F2B8C6'), (1, '13:20 –', '#B8D8F2'), (1, '15:30 –', '#BFE3C4'),
+                              (5, 'Accueil', '#CFC6F0'), (5, 'Regroupement', '#CFC6F0'), (5, '09:20 –', '#BFE3C4'), (5, '10:35 –', '#F7CFA0'), (5, 'Bibliothèque', '#F1DE9A'), (5, '13:20 –', '#B8D8F2'), (5, '15:30 –', '#BFE3C4')]:
+                await creneau(wd, tx); await pg.click(f'#dlg .edt-coul[data-h="{h}"]'); await garder()
             await pg.click('[data-act=edt-fuse]'); await pg.wait_for_timeout(900)
             await pg.mouse.move(5, 5); await pg.evaluate('window.scrollTo(0,0)'); await pg.wait_for_timeout(200); await shot(pg, 'edt', full=True)
             await pg.click('[data-act=edt-print]'); await apercu_impression(pg, 'edt-export')
