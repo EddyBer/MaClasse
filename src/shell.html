@@ -821,6 +821,9 @@ body.journee-on .sheet{margin:0;border-radius:0;border:0;padding:18px clamp(14px
 /* ---------- Corbeille, sélection de fiches, cahier pour remplaçant ---------- */
 .ps-sec{max-width:980px;margin:0 0 30px}
 .ps-sec h2{margin:0 0 12px}
+/* Safari compte le texte entier d'une longue liste (les zones), même réduite : il élargirait toute la page */
+.ps-sec{overflow-x:clip}
+.ps-row select{width:100%;overflow:hidden;text-overflow:ellipsis}
 .ps-sec>.field{margin:14px 0}
 .ps-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-bottom:10px}
 .ps-row>.field{min-width:0;max-width:100%}
