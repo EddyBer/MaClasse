@@ -135,6 +135,12 @@ async def main():
             await pg.click('#dlg .edt-coul[data-h="#BFE3C4"]')
             await pg.evaluate("document.querySelector('#dlg .dlg-body').scrollTop=0"); await pg.wait_for_timeout(200)
             await shot(pg, 'edt-modifier', '#dlg'); await garder()
+            # domaines et sous-domaines pour les 3 niveaux, puis un ajout pour les GS
+            await creneau(1, 'Lecture offerte'); tous = pg.locator('#dlg .edt-dm[data-dm=tous]'); gs = pg.locator('#dlg .edt-dm[data-dm=GS]')
+            await tous.locator('.dom[data-k=langage]').click(); await tous.locator('.sd').nth(0).click(); await tous.locator('.sd').nth(1).click()
+            await pg.click('#dlg .edt-plus[data-plus=GS] summary'); await gs.locator('.sd').nth(2).click()
+            await pg.set_viewport_size({'width': 1366, 'height': 1500}); await pg.evaluate("document.querySelector('#dlg .edt-tous').scrollIntoView()"); await pg.mouse.move(5, 5); await pg.wait_for_timeout(300)
+            await shot(pg, 'edt-domaines', '#dlg'); await pg.set_viewport_size({'width': 1366, 'height': 900}); await garder()
             for wd, tx, h in [(1, 'Accueil', '#CFC6F0'), (1, 'Regroupement', '#CFC6F0'), (1, '10:35 –', '#F7CFA0'), (1, 'Lecture offerte', '#F2B8C6'), (1, '13:20 –', '#B8D8F2'), (1, '15:30 –', '#BFE3C4'),
                               (5, 'Accueil', '#CFC6F0'), (5, 'Regroupement', '#CFC6F0'), (5, '09:20 –', '#BFE3C4'), (5, '10:35 –', '#F7CFA0'), (5, 'Bibliothèque', '#F1DE9A'), (5, '13:20 –', '#B8D8F2'), (5, '15:30 –', '#BFE3C4')]:
                 await creneau(wd, tx); await pg.click(f'#dlg .edt-coul[data-h="{h}"]'); await garder()

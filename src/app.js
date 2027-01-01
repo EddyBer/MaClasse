@@ -1355,7 +1355,7 @@ function renderJournalEditor(j) {
     const t = e.target;
     if (t.dataset.act === 'row-commun') {
       const c = j.creneaux.find((x) => x.id === t.closest('tr').dataset.cid);
-      c.commun = t.checked; saveJournal(j); renderJournalEditor(j);
+      edtBascule(c, t.checked); saveJournal(j); renderJournalEditor(j);
     }
     if (t.dataset.jf === 'date' && journalOn(j.date) && journalOn(j.date) !== j) toast('Attention : un autre cahier journal existe déjà à cette date.');
   };
@@ -6762,6 +6762,16 @@ async function sousRenommer(dom, paires) {
     if (o.domaine !== dom || !(o.sousDomaines || []).some((x) => paires.some(([p]) => p === x))) continue;
     o.sousDomaines = o.sousDomaines.map((x) => (paires.find(([p]) => p === x) || [x, x])[1]); await saveNow(store, o); n++;
   }
+  /* créneaux de l'emploi du temps et des cahiers */
+  const cles = PROGRAMME.map((x) => x.key).filter((k) => edtDomNom(k) === dom);
+  for (const j of paires.length ? S.journaux : []) {
+    let ch = false;
+    for (const c of j.creneaux || []) for (const o of [c, c.tous, ...Object.values(c.plus || {}), ...Object.values(c.cells || {})]) for (const k of cles) {
+      const l = o && o.sousDomaines && o.sousDomaines[k]; if (!l || !l.some((x) => paires.some(([p]) => p === x))) continue;
+      o.sousDomaines[k] = l.map((x) => (paires.find(([p]) => p === x) || [x, x])[1]); ch = true;
+    }
+    if (ch) await saveNow('journaux', j);
+  }
   return n;
 }
 async function domRenommer(paires) {
@@ -6819,7 +6829,61 @@ function edtAuto(c, k) {
   const g = k === 'commun' ? edtGuess(c.moment) || edtGuess(cell.texte) : edtGuess(cell.texte) || edtChosen(c, 'commun')[0] || edtGuess(c.moment);
   return [g || 'autres'];
 }
-function edtDoms(c, code) { const k = c.commun ? 'commun' : code; const ch = edtChosen(c, k); return ch.length ? ch : edtAuto(c, k); }
+/* domaines et sous-domaines d'un créneau : D.tous (pour tous les niveaux) et D[niveau] (en plus, pour ce niveau).
+   Chaque partie = { d: [domaines], s: { domaine: [sous-domaines] } }. Rangement :
+   - activité commune : c.domaines, c.sousDomaines et c.plus[niveau] ; - une activité par niveau : c.tous et cells[niveau] */
+function edtLireDoms(c) {
+  const part = (d, s) => ({ d: [...(d || [])].filter(edtCatOf), s: JSON.parse(JSON.stringify(s || {})) });
+  const t = c.tous || {}; const D = { tous: c.commun ? part(edtChosen(c, 'commun'), c.sousDomaines) : part(t.domaines, t.sousDomaines) };
+  for (const l of activeLevels()) { const p = (c.plus || {})[l.code] || {}; D[l.code] = c.commun ? part(p.domaines, p.sousDomaines) : part(edtChosen(c, l.code), edtCell(c, l.code).sousDomaines); }
+  return D;
+}
+/* ne garde que ce qui n'est pas déjà commun, et les sous-domaines dont le domaine est choisi */
+function edtPropre(D, k) {
+  const H = k === 'tous' ? { d: [], s: {} } : D.tous; const P = D[k] || { d: [], s: {} };
+  const d = EDT_CATS.map((z) => z.key).filter((z) => P.d.includes(z) && !H.d.includes(z)); const s = {};
+  for (const z of EDT_CATS.map((y) => y.key)) { const l = (d.includes(z) || H.d.includes(z) ? P.s[z] || [] : []).filter((y) => !(H.s[z] || []).includes(y)); if (l.length) s[z] = l; }
+  return { d, s, vide: !d.length && !Object.keys(s).length };
+}
+function edtEcrireDoms(c, D) {
+  const mettre = (o, p) => { delete o.domaine; if (p.d.length) o.domaines = p.d; else delete o.domaines; if (Object.keys(p.s).length) o.sousDomaines = p.s; else delete o.sousDomaines; return o; };
+  const T = edtPropre(D, 'tous'); const lv = activeLevels().map((l) => l.code);
+  if (c.commun) {
+    mettre(c, T); delete c.tous; const plus = { ...(c.plus || {}) };
+    lv.forEach((k) => { const p = edtPropre(D, k); if (p.vide) delete plus[k]; else plus[k] = mettre({}, p); });
+    if (Object.keys(plus).length) c.plus = plus; else delete c.plus;
+  } else {
+    if (T.vide) delete c.tous; else c.tous = mettre({}, T); delete c.plus; delete c.sousDomaines; c.cells = c.cells || {};
+    lv.forEach((k) => { mettre((c.cells[k] = c.cells[k] || { texte: '', ateliers: [] }), edtPropre(D, k)); });
+  }
+}
+/* « tous ensemble » ou une activité par niveau : les choix suivent ; ce que tous les niveaux ont devient commun */
+function edtBascule(c, commun) {
+  if (!!c.commun === !!commun) return;
+  const D = edtLireDoms(c); const lv = activeLevels().map((l) => l.code);
+  if (commun && lv.length) {
+    D[lv[0]].d.filter((z) => lv.every((k) => D[k].d.includes(z))).forEach((z) => { if (!D.tous.d.includes(z)) D.tous.d.push(z); });
+    for (const z of D.tous.d) { const l = (D[lv[0]].s[z] || []).filter((y) => lv.every((k) => (D[k].s[z] || []).includes(y))); if (l.length) D.tous.s[z] = [...new Set([...(D.tous.s[z] || []), ...l])]; }
+    if (!D.tous.d.length) D.tous.d = edtChosen(c, 'commun');
+  }
+  if (!commun && edtPropre(D, 'tous').vide) lv.forEach((k) => { if (edtPropre(D, k).vide) { D[k].d = edtChosen(c, k); D[k].s = { ...(edtCell(c, k).sousDomaines || {}) }; } });
+  if (!commun) { delete c.domaines; delete c.domaine; }
+  c.commun = !!commun; edtEcrireDoms(c, D);
+}
+/* domaines d'une activité : 'commun', ou un niveau (ceux de tous, plus les siens), sinon devinés */
+function edtDoms(c, code) {
+  const D = edtLireDoms(c); const p = code !== 'commun' && D[code] ? edtPropre(D, code).d : [];
+  const base = D.tous.d.length ? D.tous.d : c.commun ? edtAuto(c, 'commun') : [];
+  const out = [...(base[0] === 'autres' && p.length ? [] : base), ...p.filter((z) => !base.includes(z))];
+  return out.length ? out : edtAuto(c, code);
+}
+/* nom d'un domaine de l'emploi du temps dans les réglages, et ses sous-domaines */
+function edtDomNom(key) {
+  const d = PROGRAMME.find((x) => x.key === key); if (!d) return ''; const l = S.settings.domaines;
+  return l.find((x) => [d.court, d.titre].some((y) => y && norm(y).trim() === norm(x).trim())) || l.find((x) => pgDomMatches(d, x)) || d.titre;
+}
+const edtSousDe = (key) => sousDe(edtDomNom(key));
+const edtSousListe = (s) => EDT_CATS.flatMap((z) => (s || {})[z.key] || []);
 const edtDays = () => [...S.settings.jours].filter((d) => d >= 1 && d <= 6).sort((a, b) => a - b);
 const fmtHM = (m) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
 const fmtDur = (x) => { const m = Math.round(x); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}` : `${m} min`; };
@@ -6842,7 +6906,7 @@ function edtVolumes() {
   return { lv, vol, tot, phys, recre };
 }
 /* ---- fusion entre jours : chaque créneau porte ses groupes de jours fusionnés, c.fus = [[1, 2], [4, 5]] ---- */
-const edtSig = (c) => JSON.stringify([c.moment || '', !!c.commun, edtCouleur(c), edtKeys(c).map((k) => [String(edtCell(c, k).texte || '').trim(), edtCell(c, k).ateliers || [], edtDoms(c, k), edtCell(c, k).modalites || [], String(edtCell(c, k).note || '').trim()])]);
+const edtSig = (c) => JSON.stringify([c.moment || '', !!c.commun, edtCouleur(c), edtKeys(c).map((k) => [String(edtCell(c, k).texte || '').trim(), edtCell(c, k).ateliers || [], edtDoms(c, k), edtCell(c, k).modalites || [], String(edtCell(c, k).note || '').trim()]), ((D) => Object.keys(D).map((k) => { const p = edtPropre(D, k); return [k, p.d, edtSousListe(p.s)]; }))(edtLireDoms(c))]);
 const edtFusHas = (c, d1, d2) => (c.fus || []).some((g) => g.includes(d1) && g.includes(d2));
 function edtFusSet(c, retirer, groupe) {
   const g = (c.fus || []).map((x) => x.filter((d) => !retirer.includes(d))).filter((x) => x.length > 1);
@@ -6880,33 +6944,42 @@ function edtLayout() {
   const T = [...new Set(cols.flatMap((c) => c.cs.flatMap((x) => [x.a, x.b])))].sort((a, b) => a - b);
   return { days, cols, blocs, pauses, T };
 }
+/* lignes « Domaines : … » et « Sous-domaines : … » d'une partie ; avant = « Pour tous » ou « GS en plus » */
+function edtLigneDoms(ks, s, avant = '') {
+  const off = ks.map((z) => { const d = edtCatOf(z); return d && (d.officiel || (avant && d.nom)); }).filter(Boolean); const sd = edtSousListe(s);
+  const lg = (n, l, a) => `<b>${a ? `${esc(a)}, ${n.toLowerCase()}` : n}${l.length > 1 ? 's' : ''} :</b> ${esc(l.join(', '))}`;
+  const out = [off.length ? lg('Domaine', off, avant) : '', sd.length ? lg('Sous-domaine', sd, off.length ? '' : avant) : ''].filter(Boolean);
+  return out.length ? `<span class="edt-off">${out.join('<br>')}</span>` : '';
+}
 function edtActHTML(c, k, pr) {
-  const cell = edtCell(c, k); const ks = edtDoms(c, k); const tx = String(cell.texte || '').trim(); const note = String(cell.note || '').trim();
-  const off = ks.map((z) => (edtCatOf(z) || {}).officiel).filter(Boolean);
+  const cell = edtCell(c, k); const tx = String(cell.texte || '').trim(); const note = String(cell.note || '').trim();
   const ats = (cell.ateliers || []).map(findAtelier).filter(Boolean).map((a) => a.titre);
-  const mods = edtMods(cell);
+  const mods = edtMods(cell); const D = edtLireDoms(c); const commun = k === 'commun'; const P = edtPropre(D, commun ? 'tous' : k);
+  const tous = !commun && D.tous.d.length > 0; /* les domaines communs sont écrits une seule fois, en bas de la case */
+  const ks = tous ? P.d : edtDoms(c, k); const plus = commun ? activeLevels().map((l) => [l.code, edtPropre(D, l.code)]).filter(([, p]) => !p.vide) : [];
+  const doms = edtLigneDoms(ks, P.s, tous ? 'En plus' : '') + plus.map(([n, p]) => edtLigneDoms(p.d, p.s, n + ' en plus')).join('');
   return `${mods.length ? `<span class="edt-mod">${esc(mods.map((z) => z[1]).join(' · '))}</span>` : ''}${tx ? `<span class="edt-tx">${nl2br(tx)}</span>` : ''}${ats.length ? `<span class="edt-tx">${esc(ats.join(' · '))}</span>` : ''}
     ${note ? `<span class="edt-note">${nl2br(note)}</span>` : ''}
-    ${off.length ? `<span class="edt-off"><b>Domaine${off.length > 1 ? 's' : ''} :</b> ${esc(off.join(', '))}</span>` : !pr && (ks[0] === 'ateliers' || ks[0] === 'autres') ? '<span class="edt-off todo"><b>Domaine :</b> à préciser</span>' : ''}`;
+    ${doms || (!pr && !tous && (ks[0] === 'ateliers' || ks[0] === 'autres') ? '<span class="edt-off todo"><b>Domaine :</b> à préciser</span>' : '')}`;
 }
 function edtGridHTML(pr = false) {
   const { days, cols, blocs, pauses, T } = edtLayout(); const lv = activeLevels();
   if (!T.length) return '<p class="muted">Aucun créneau avec des horaires.</p>';
-  const ppm = pr ? 0.3 : 0.9; const row = (m) => T.indexOf(m) + 2;
+  const ppm = pr ? 0.3 : 0.9; const px = (n) => (pr ? `calc(${n}*var(--u))` : n + 'px'); const row = (m) => T.indexOf(m) + 2;
   const enPause = (a, b) => cols.every((c) => !c.cs.some((x) => x.a < b && a < x.b));
   /* les lignes ont une hauteur minimale liée à la durée, puis grandissent avec le texte */
-  const rows = T.slice(1).map((m, i) => { const h = (m - T[i]) * ppm; return `minmax(${Math.round(Math.max(pr ? 13 : 20, enPause(T[i], m) ? Math.min(h, pr ? 20 : 60) : h))}px,auto)`; }).join(' ');
+  const rows = T.slice(1).map((m, i) => { const h = (m - T[i]) * ppm; return `minmax(${px(Math.round(Math.max(pr ? 13 : 20, enPause(T[i], m) ? Math.min(h, pr ? 20 : 60) : h)))},auto)`; }).join(' ');
   const debutCol = []; let n = 2; cols.forEach((c) => { debutCol.push(n); n += c.lanes; });
   const bloc = ({ days: ds, x }) => {
     const c = x.c; const i = days.indexOf(ds[0]); const j = days.indexOf(ds[ds.length - 1]);
     const c1 = debutCol[i] + (x.seul ? 0 : x.lane); const c2 = x.seul ? debutCol[j] + cols[j].lanes : c1 + 1;
     const hach = c.commun && ['recre', 'pause'].includes(edtDoms(c, 'commun')[0]); const coul = edtCouleur(c); const tag = pr ? 'div' : 'button';
     const inner = c.commun ? edtActHTML(c, 'commun', pr)
-      : `<span class="edt-lv">${lv.map((l) => `<span class="edt-l" style="--lc:${esc(l.couleur)}"><b>${esc(l.code)}</b>${edtActHTML(c, l.code, pr)}</span>`).join('')}</span>`;
+      : `<span class="edt-lv">${lv.map((l) => `<span class="edt-l" style="--lc:${esc(l.couleur)}"><b>${esc(l.code)}</b>${edtActHTML(c, l.code, pr)}</span>`).join('')}</span>${((T) => edtLigneDoms(T.d, T.s, 'Pour tous'))(edtPropre(edtLireDoms(c), 'tous'))}`;
     return `<${tag} class="edt-b${hach && !coul ? ' recre' : ''}${coul && edtFonce(coul) ? ' fonce' : ''}${ds.length > 1 ? ' fus' : ''}" data-wd="${ds[0]}" data-jours="${ds.join(' ')}" ${pr ? '' : `data-act="edt-slot" data-cid="${esc(c.id)}"`} style="grid-row:${row(x.a)}/${row(x.b)};grid-column:${c1}/${c2};${coul ? `background:${coul}` : ''}">
       <span class="edt-h"><b>${esc(c.moment || 'Sans titre')}</b><i>${esc(c.debut || '')}${c.fin ? ' – ' + esc(c.fin) : ''}</i></span>${inner}</${tag}>`;
   };
-  return `<div class="edt-grid" style="grid-template-columns:${pr ? 40 : 52}px ${cols.map((c) => `repeat(${c.lanes},minmax(0,${(1 / c.lanes).toFixed(3)}fr))`).join(' ')};grid-template-rows:auto ${rows} auto;${pr ? '' : `min-width:${52 + days.length * 190}px`}">
+  return `<div class="edt-grid" style="grid-template-columns:${px(pr ? 40 : 52)} ${cols.map((c) => `repeat(${c.lanes},minmax(0,${(1 / c.lanes).toFixed(3)}fr))`).join(' ')};grid-template-rows:auto ${rows} auto;${pr ? '' : `min-width:${52 + days.length * 190}px`}">
     ${cols.map((col, i) => `<div class="edt-dh" style="grid-column:${debutCol[i]}/span ${col.lanes}"><b>${esc(cap(JOURS_NOMS[col.wd]))}</b>${pr ? '' : `<span class="edt-badge${col.own ? ' own' : ''}">${col.own ? 'journée propre' : 'journée type commune'}</span>
       <span class="edt-acts">${col.own ? `<a class="add-link" href="#journaux/${col.m.id}">Modifier</a> · <button class="add-link" data-act="edt-drop" data-wd="${col.wd}">Revenir à la commune</button>` : `<button class="add-link" data-act="edt-perso" data-wd="${col.wd}">Personnaliser ce jour</button>`}</span><button class="add-link" data-act="edt-new" data-wd="${col.wd}">+ créneau</button>`}</div>
     <div class="edt-col" style="grid-row:2/${T.length + 1};grid-column:${debutCol[i]}/span ${col.lanes}"></div>`).join('')}
@@ -6951,26 +7024,47 @@ function edtSlotDialog(wd, cid) {
   const pareil = (d) => (neuf ? null : L.cols.find((col) => col.wd === d).cs.find((y) => y.a === x.a && y.b === x.b && y.seul) || (d === wd ? x : null));
   let sel = neuf ? (wd ? [wd] : [...L.days]) : [...bl.days];
   let portee = S.ui.edtPortee || 'tous';
+  /* choix des domaines : D est le brouillon, chaque boîte .edt-dm est redessinée seule (sans toucher au reste de la fenêtre) */
+  let D = edtLireDoms(c); const nTous = lv.length > 1 ? `les ${lv.length} niveaux` : 'la classe';
+  const domCorps = (k) => {
+    const H = k === 'tous' ? { d: [], s: {} } : D.tous; const P = D[k];
+    const puce = (act, on, her, data, txt) => `<button type="button" class="edt-chip ${act === 'edt-dom' ? 'dom' : 'sd'}" data-act="${act}" ${data} aria-pressed="${on || her}" ${her ? 'disabled title="Déjà choisi pour tous les niveaux"' : ''}>${esc(txt)}</button>`;
+    const auto = (P.d.length || H.d.length || (k === 'tous') !== !!c.commun ? [] : edtAuto(c, k === 'tous' ? 'commun' : k)).map((z) => (edtCatOf(z) || {}).officiel || (edtCatOf(z) || {}).nom).filter(Boolean);
+    const sous = EDT_CATS.filter((z) => P.d.includes(z.key) || H.d.includes(z.key)).map((z) => {
+      const ch = P.s[z.key] || [], he = H.s[z.key] || []; const of = edtSousDe(z.key); const l = [...of, ...[...new Set([...he, ...ch])].filter((y) => !of.includes(y))];
+      return l.length ? `<div class="edt-sds"><b>${esc(z.nom)} : sous-domaines</b><div class="edt-chips">${l.map((y) => puce('edt-sd', ch.includes(y), he.includes(y), `data-k="${z.key}" data-s="${esc(y)}"`, y)).join('')}</div></div>` : '';
+    }).join('');
+    return `<div class="edt-chips">${EDT_CATS.map((z) => puce('edt-dom', P.d.includes(z.key), H.d.includes(z.key), `data-k="${z.key}"`, z.officiel || z.nom)).join('')}</div>${sous}
+      ${auto.length ? `<small class="muted">Sans choix, deviné automatiquement : ${esc(auto.join(', '))}.</small>` : ''}`;
+  };
+  const domNb = (k) => { const p = edtPropre(D, k); return p.d.length + edtSousListe(p.s).length; };
+  const ouverts = new Set(lv.map((l) => l.code).filter((k) => domNb(k) || (!c.commun && !D.tous.d.length)));
+  const domBoite = (k) => (k === 'tous' ? `<div class="field edt-tous"><span>Domaines et sous-domaines pour ${esc(nTous)}</span><div class="edt-dm" data-dm="tous">${domCorps('tous')}</div></div>`
+    : `<details class="edt-plus" data-plus="${k}" ${ouverts.has(k) ? 'open' : ''}><summary>${c.commun ? `<span class="edt-dot" style="background:${esc((lv.find((z) => z.code === k) || {}).couleur)}"></span>` : ''}Domaines et sous-domaines en plus pour les ${esc(k)}<b class="sd-n" ${domNb(k) ? '' : 'hidden'}>${domNb(k)}</b></summary><div class="edt-dm" data-dm="${k}">${domCorps(k)}</div></details>`);
+  const domPeindre = (b) => {
+    const { act, k, s: sd } = b.dataset; const dm = b.closest('.edt-dm').dataset.dm;
+    $$('.edt-dm', dlg).forEach((z) => { z.innerHTML = domCorps(z.dataset.dm); });
+    $$('.edt-plus', dlg).forEach((z) => { const n = domNb(z.dataset.plus); const t = $('.sd-n', z); t.textContent = n; t.hidden = !n; });
+    const f = $$(`.edt-dm[data-dm="${dm}"] [data-act=${act}][data-k="${k}"]`, dlg).find((z) => z.dataset.s === sd); if (f) f.focus({ preventScroll: true });
+  };
   const zone = (k) => {
-    const ch = edtChosen(c, k); const l = lv.find((z) => z.code === k); const ce = cell(k);
-    const auto = edtAuto(c, k).map((z) => (edtCatOf(z) || {}).officiel || (edtCatOf(z) || {}).nom).filter(Boolean);
+    const l = lv.find((z) => z.code === k); const ce = cell(k);
     const ats = (ce.ateliers || []).map(findAtelier).filter(Boolean);
     return `<div class="edt-zone" data-zone="${k}">${l ? `<h3><span class="edt-dot" style="background:${esc(l.couleur)}"></span>${esc(l.nom)}</h3>` : ''}
       <label class="field"><span>Activité</span><textarea rows="2" data-tx placeholder="Ce que font les élèves">${esc(ce.texte || '')}</textarea></label>
       <div class="edt-chips">${ats.map((a) => `<span class="chip">${esc(a.titre)}<button type="button" class="chip-x" data-act="edt-at-del" data-id="${a.id}" aria-label="Retirer l’atelier ${esc(a.titre)}">×</button></span>`).join('')}<button type="button" class="add-link" data-act="edt-at-add">+ atelier</button></div>
       <div class="field"><span>Modalité</span><div class="edt-chips">${EDT_MODS.map(([z, n]) => `<button type="button" class="edt-chip mod" data-act="edt-tog" data-k="${z}" aria-pressed="${(ce.modalites || []).includes(z)}">${n}</button>`).join('')}</div></div>
-      <div class="field"><span>Domaines (un ou plusieurs)</span><div class="edt-chips">${EDT_CATS.map((z) => `<button type="button" class="edt-chip dom" data-act="edt-tog" data-k="${z.key}" aria-pressed="${ch.includes(z.key)}">${esc(z.officiel || z.nom)}</button>`).join('')}</div>
-      <small class="muted">${auto.length ? `Sans choix, deviné automatiquement : ${esc(auto.join(', '))}.` : 'Sans choix, le domaine est deviné d’après le nom et l’activité.'}</small></div>
+      ${l ? domBoite(k) : ''}
       <label class="field"><span>Commentaire</span><textarea rows="2" data-note placeholder="Organisation, lieu, intervenant…">${esc(ce.note || '')}</textarea></label></div>`;
   };
   const lire = () => {
     $$('[data-c]', dlg).forEach((i) => { c[i.dataset.c] = i.value.trim(); });
     $$('.edt-zone', dlg).forEach((z) => {
-      const k = z.dataset.zone; const ce = cell(k); const src = k === 'commun' ? c : ce;
+      const k = z.dataset.zone; const ce = cell(k);
       const on = (q) => $$(`.edt-chip.${q}[aria-pressed=true]`, z).map((y) => y.dataset.k); const mettre = (o, n, v) => { if (v.length) o[n] = v; else delete o[n]; };
-      ce.texte = $('[data-tx]', z).value.trim(); delete src.domaine;
-      mettre(src, 'domaines', on('dom')); mettre(ce, 'modalites', on('mod')); mettre(ce, 'note', $('[data-note]', z).value.trim());
+      ce.texte = $('[data-tx]', z).value.trim(); mettre(ce, 'modalites', on('mod')); mettre(ce, 'note', $('[data-note]', z).value.trim());
     });
+    edtEcrireDoms(c, D); $$('.edt-plus', dlg).forEach((z) => { if (z.open) ouverts.add(z.dataset.plus); else ouverts.delete(z.dataset.plus); });
     sel = $$('.edt-chip.jour[aria-pressed=true]', dlg).map((z) => +z.dataset.d);
     const p = $('input[name=edt-portee]:checked', dlg); if (p) portee = p.value;
   };
@@ -6986,7 +7080,7 @@ function edtSlotDialog(wd, cid) {
         <label class="radio"><input type="radio" name="edt-portee" value="tous" ${portee === 'tous' ? 'checked' : ''}> à tous les jours qui suivent la journée type commune</label>
         <label class="radio"><input type="radio" name="edt-portee" value="jours" ${portee === 'jours' ? 'checked' : ''}> seulement aux jours choisis ci-dessus</label></div>` : ''}
       <label class="check"><input type="checkbox" data-commun ${c.commun ? 'checked' : ''}> Tous ensemble (décochez pour une activité par niveau)</label>
-      ${edtKeys(c).map(zone).join('')}
+      ${c.commun ? zone('commun') : ''}${domBoite('tous')}${c.commun ? (lv.length > 1 ? `<div class="edt-pluss">${lv.map((l) => domBoite(l.code)).join('')}</div>` : '') : lv.map((l) => zone(l.code)).join('')}
     </div>
     <div class="dlg-foot">${neuf ? '' : '<button class="btn quiet danger" data-act="edt-del">Supprimer</button>'}<button class="btn primary" data-act="edt-save">Enregistrer</button></div>`;
     $('.dlg-body', dlg).scrollTop = sc;
@@ -7017,11 +7111,16 @@ function edtSlotDialog(wd, cid) {
   const surCouleur = (e) => { if (e.target.matches('[data-coul]')) teinte(e.target.value); };
   dlg.addEventListener('input', surCouleur); dlg.addEventListener('change', surCouleur);
   dlg.addEventListener('close', () => { dlg.removeEventListener('input', surCouleur); dlg.removeEventListener('change', surCouleur); }, { once: true });
-  dlg.onchange = (e) => { if (e.target.matches('[data-commun]')) { lire(); c.commun = e.target.checked; peindre(); } };
+  dlg.onchange = (e) => { if (e.target.matches('[data-commun]')) { lire(); edtBascule(c, e.target.checked); D = edtLireDoms(c); lv.forEach((l) => { if (domNb(l.code)) ouverts.add(l.code); }); peindre(); } };
   dlg.onclick = async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act;
     if (act === 'close') { dlg.close(); return; }
     if (act === 'edt-tog') { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); return; }
+    if (act === 'edt-dom' || act === 'edt-sd') {
+      const P = D[b.closest('.edt-dm').dataset.dm]; const k = b.dataset.k;
+      if (act === 'edt-dom') P.d = sousBascule(P.d, k); else P.s[k] = sousBascule(P.s[k], b.dataset.s);
+      domPeindre(b); return;
+    }
     if (act === 'edt-coul') { teinte(b.dataset.h); return; }
     lire();
     if (act === 'edt-at-del' || act === 'edt-at-add') {
@@ -7045,7 +7144,7 @@ function edtSlotDialog(wd, cid) {
       const autres = sel.filter((d) => edtSig(pareil(d).c) !== edtSig(x.c));
       if (autres.length && !confirm(`Le contenu de ce créneau est différent : ${noms(autres)}. Le remplacer par celui-ci ?`)) return;
     }
-    const pris = ['debut', 'fin', 'moment', 'commun', 'couleur', 'domaine', 'domaines', 'cells'];
+    const pris = ['debut', 'fin', 'moment', 'commun', 'couleur', 'domaine', 'domaines', 'sousDomaines', 'tous', 'plus', 'cells'];
     const etat = (s) => JSON.stringify([s.debut, s.fin, edtSig(s)]); const cs = cibles((s) => etat(s) !== etat(c));
     cs.forEach((s, md) => {
       if (!s) { s = { id: uid() }; md.creneaux.push(s); }
@@ -7074,16 +7173,19 @@ async function edtFuseAll(oui) {
   for (const m of ms) await saveNow('journaux', m);
   routes.edt();
 }
-/* impression : réduit la grille juste ce qu'il faut pour tenir sur une page A4 en paysage */
+/* impression : la grille suit la largeur réelle de la feuille (unité --u, en part de la largeur), en paysage comme en
+   portrait : l'iPad et certaines imprimantes gardent le portrait. Deux tailles de texte sont calculées, une par format. */
 function edtPrintHTML() {
-  const W = 1000, H = 660; const root = $('#print-root');
-  const html = `<div class="pr edt-pr">${prHead('Emploi du temps', anneeCourante() ? anneeCourante().nom : '')}${edtGridHTML(true)}</div>`;
-  root.innerHTML = html; root.style.cssText = 'display:block;position:absolute;left:0;top:0;visibility:hidden';
-  const el = $('.edt-pr', root); let z = 1;
-  for (; z > 0.5; z -= 0.02) { el.style.width = W / z + 'px'; if (el.getBoundingClientRect().height * z <= H) break; }
-  root.style.cssText = '';
-  root.innerHTML = '';
-  return html.replace('class="pr edt-pr"', `class="pr edt-pr" style="width:${(W / z).toFixed(0)}px;zoom:${z.toFixed(2)}"`);
+  const root = $('#print-root'); const tailles = {};
+  const html = `<div class="edt-feuille"><div class="pr edt-pr">${prHead('Emploi du temps', anneeCourante() ? anneeCourante().nom : '')}${edtGridHTML(true)}</div></div>`;
+  root.innerHTML = html; const el = $('.edt-pr', root);
+  for (const [n, W, H] of [['p', 1000, 655], ['q', 680, 930]]) {
+    root.style.cssText = `display:block;position:absolute;left:0;top:0;visibility:hidden;width:${W}px`;
+    let z = 1; for (; z > 0.4; z -= 0.02) { el.style.setProperty('--u', z.toFixed(2) + 'px'); if (el.getBoundingClientRect().height <= H) break; }
+    tailles[n] = (z * 100 / W).toFixed(4);
+  }
+  root.style.cssText = ''; root.innerHTML = '';
+  return html.replace('class="edt-feuille"', `class="edt-feuille" style="--p:${tailles.p};--q:${tailles.q}"`);
 }
 const edtPrint = () => printHTML(edtPrintHTML());
 routes.edt = function viewEdt() {

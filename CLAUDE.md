@@ -76,16 +76,18 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
 - Sous-domaines : `a.sousDomaines` / `q.sousDomaines` (textes, plusieurs, ceux du domaine unique de la fiche ou de la
   séquence). Listes dans `settings.sousDomaines[domaine]` seulement si modifiées, sinon programme officiel (`sousDe(dom)`).
   Filtre commun `sousFiltre()` : au moins un des choisis. Renommer dans les réglages renomme dans les fiches.
-  Pas encore proposés dans l'emploi du temps (domaines seulement, choix exprimé).
 - Emploi du temps (`routes.edt`) : la journée type commune est le journal `estModele` sans `jourSemaine`
   (`modele()`) ; une journée propre à un jour est un journal `estModele` avec `jourSemaine` (1 à 6, id
-  `modele-<n>`, `dayModel(wd)`). `modeleFor(date)` choisit le bon modèle pour créer un cahier. Domaines d'un
-  créneau : `c.domaines` (commun) ou `cells[niveau].domaines` (ancienne forme : `domaine`), sinon devinés
-  (`edtAuto`). Couleur de la case : `c.couleur`, choisie à la main, jamais déduite des domaines (les domaines
+  `modele-<n>`, `dayModel(wd)`). `modeleFor(date)` choisit le bon modèle pour créer un cahier. Domaines et
+  sous-domaines d'un créneau : pour tous, et en plus par niveau. Toujours passer par `edtLireDoms(c)`, `edtPropre(D, k)`,
+  `edtEcrireDoms(c, D)` et `edtBascule(c, commun)`. Rangement : activité commune `c.domaines`, `c.sousDomaines`,
+  `c.plus[niveau]` ; une activité par niveau `c.tous`, `cells[niveau].domaines/sousDomaines` (ancienne forme : `domaine`).
+  `sousDomaines` = `{ cléDomaine: [textes] }`. Sans choix, domaines devinés (`edtAuto`). Couleur de la case : `c.couleur`, choisie à la main, jamais déduite des domaines (les domaines
   n'ont pas de code couleur dans cet onglet : demande explicite). `cells[k].modalites`, `cells[k].note` (commentaire). Fusion entre jours : `c.fus = [[1, 2], …]`
   sur le créneau, affichée seulement si horaires et contenus (`edtSig`) sont identiques. `edtLayout()` place les
-  blocs (grille CSS dont les lignes grandissent avec le texte) ; `edtPrint()` réduit la grille à une page, sans
-  les volumes (`edtVolumes()`, écran seulement).
+  blocs (grille CSS dont les lignes grandissent avec le texte) ; `edtPrint()` imprime la grille sur une page, sans
+  les volumes (`edtVolumes()`, écran seulement) : tailles en `--u` (part de la largeur de la feuille), deux échelles calculées
+  (`--p` paysage, `--q` portrait), car l'iPad peut ignorer `@page` et imprimer en portrait. Ne pas remettre de largeur en px.
 - Impression : `printHTML()` remplit `#print-root` puis le vide après impression.
 
 ## Pièges connus
