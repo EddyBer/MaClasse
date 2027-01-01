@@ -1,0 +1,88 @@
+# Ma classe : notes pour Claude
+
+Contexte à lire avant de travailler sur ce dépôt. Tout est en français : l'interface, les messages de commit,
+les tests et les échanges (tutoiement).
+
+## Le projet
+
+- Application web d'une seule page, pour **une enseignante de maternelle en triple niveau (PS, MS, GS)**,
+  école privée sous contrat, académie d'Aix-Marseille (**zone B**), classe le lundi, mardi, jeudi et vendredi.
+- **Usage réservé à la maîtresse** pour organiser et préparer sa classe : rien n'est destiné aux enfants.
+- Utilisée sur ordinateur (Chrome, Edge) et **sur iPad** (Safari, ajoutée à l'écran d'accueil).
+- Site : <https://eddyber.github.io/MaClasse/> ; page d'aide : <https://eddyber.github.io/MaClasse/aide/>.
+- Données synchronisées directement avec le **OneDrive personnel** de l'enseignante (Microsoft Graph,
+  application Microsoft Entra inscrite avec ce compte personnel, ID client `b6ffa5cf-bb51-4bc5-a5be-52c18eb373eb`, non secret).
+- **Le dépôt est public : jamais de données de classe** (élèves, sauvegardes, documents). Les tests et les
+  captures utilisent des prénoms et des fiches inventés.
+
+## Organisation et commandes
+
+| Chemin | Rôle |
+| --- | --- |
+| `src/app.js` | Tout le code (environ 6 600 lignes, une IIFE) |
+| `src/shell.html` | Page, styles, bibliothèques (pdf.js, docx-preview, JSZip) et polices intégrées |
+| `build.py` | Produit `dist/` : `index.html` léger, `assets/` (hachés), `Ma-classe.html` autonome, `version.json`, `aide/` |
+| `aide/` | Page d'aide (`index.html`) et captures `captures/*.webp` |
+| `tests/` | Tests Playwright (`t_*.py`), données fictives (`donnees.py`), `captures_aide.py` |
+| `.github/workflows/publier.yml` | Tests Chrome + Safari (WebKit), puis publication GitHub Pages depuis `main` |
+
+```bash
+python3 build.py
+python3 tests/run_tests.py                 # toute la suite (Chromium)
+python3 tests/run_tests.py t_calendrier.py # un test
+NAVIGATEUR=webkit python3 tests/run_tests.py
+python3 tests/captures_aide.py             # refait les captures de l'aide (après build.py)
+```
+
+Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m playwright install chromium`).
+
+## Publication
+
+- Un envoi sur `main` : tests avec les deux moteurs, puis publication **seulement si tout est vert**.
+- Une autre branche : tests sans publication. Pour une modification risquée, passer par une branche
+  `essai/...`, attendre le vert des deux moteurs (`gh run list -R EddyBer/MaClasse`), puis avancer `main`.
+- Le dépôt utilise des identifiants d'objets **SHA-256** : le workflow clone avec git au lieu de `actions/checkout`.
+- Version affichée = date + identifiant du commit (`VERSION`, `DATE` injectés par `build.py`) ; l'application
+  propose « Recharger » quand `version.json` change.
+
+## Repères dans le code
+
+- Routage par hash : `routes.<nom>`, `currentRoute()` ; chaque vue fixe `main.onclick/oninput/onchange` ;
+  `route.cleanup` est appelé en quittant une vue (utilisé par le mode journée).
+- IndexedDB `classe-maternelle` v8 ; stores : ateliers, journaux, rotations, files, plannings, dossiers,
+  documents, sequences, planches, programmations, progressions, plans, materiels, meta.
+  Fichiers stockés en `ArrayBuffer` (WebKit refuse les Blob en navigation privée).
+- Sauvegarde : `saveSoon(store, obj)` (différé), `saveNow`, `flushSaves`, `saveSettings()`.
+- Synchronisation : objet `Disk` (dossier local ou OneDrive via `Graph`), index avec eTag, conflits :
+  copie « (autre version) » pour cahiers, séquences et fiches ; sauvegarde automatique hebdomadaire (8 gardées).
+- Calendrier : `VACANCES_OFFICIELLES` (zones A, B, C, 2026-2027 et 2027-2028), `feries(y)` (Pâques calculé),
+  `vacancesOf(an)`, `horsClasse(iso)`, `isClassDay`, `nextClassDay`, `classOrNext`. Réglages par année :
+  `an.zone`, `an.vacances` (saisie à la main), `an.joursOff`. **À compléter chaque été** avec le calendrier
+  officiel de l'année suivante (arrêté publié au Journal officiel).
+- Vues récentes : `routes.journee` (mode journée, créneau en cours), `routes.periode` (vue période et trous),
+  `routes.materiel` (matériel de la semaine).
+- Impression : `printHTML()` remplit `#print-root` puis le vide après impression.
+
+## Pièges connus
+
+- WebKit : pas de Blob dans IndexedDB ni dans le corps des requêtes simulées (utiliser des `ArrayBuffer`),
+  pas d'OPFS en contexte éphémère (le test de sauvegarde automatique est sauté sur WebKit).
+- Les tests lisent `#print-root` avant `page.pdf()` (il est vidé après impression).
+- Dans les tests, `pg.goto(URL + '#vue')` ne recharge pas la page si seule l'ancre change : passer par
+  `about:blank` pour forcer un rechargement.
+- `.gitignore` : attention aux motifs trop larges (un ancien `*sauvegarde*` masquait un test).
+
+## Préférences exprimées au fil du projet
+
+- **Vérifier dans le code ce qui existe déjà avant de proposer une amélioration.**
+- L'existant doit continuer de fonctionner : ajouter des tests pour chaque fonction, lancer toute la suite.
+- Travailler jusqu'à ce que ce soit testé et déployé ; tenir la page d'aide à jour (texte et captures)
+  quand une fonction change.
+- Choix de présentation retenus : couleurs pastel par niveau (PS `#F5BCAE`, MS `#B7DFC6`, GS `#BBCFF4`),
+  thème crème et mode nuit, cahiers journaux en style « Pastilles » (récréations et méridienne hachurées),
+  planification en modèle A (grille + page matériel), progressions et programmation colorées par domaine.
+
+## Idées évoquées, pas encore faites (vérifier avant de proposer)
+
+Recherche globale, cahier pour remplaçant, suivi et observations des élèves, PAP, sorties scolaires, APC,
+PPMS, corbeille, chiffrement des données, et éventuellement un espace séparé pour le primaire (CP à CM2).
