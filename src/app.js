@@ -157,6 +157,8 @@ const S = {
 const main = $('#main');
 const dlg = $('#dlg');
 const dlg2 = $('#dlg2');
+/* place le curseur dans un champ de recherche, sauf sur écran tactile : le clavier de l'iPad cacherait la moitié de la fenêtre */
+const focusSearch = (el, toEnd) => { if (!el || !matchMedia('(hover: hover) and (pointer: fine)').matches) return; el.focus(); if (toEnd) el.setSelectionRange(el.value.length, el.value.length); };
 
 const activeLevels = () => S.settings.niveaux.filter((n) => n.actif);
 const levelOf = (code) => S.settings.niveaux.find((n) => n.code === code);
@@ -1051,8 +1053,8 @@ async function deleteAtelier(a) {
 function openPicker(niveau, onPick) {
   const lv = activeLevels();
   const st = { q: '', niv: niveau && levelOf(niveau) ? [niveau] : lv.map((l) => l.code) };
-  dlg2.className = '';
-  dlg2.style.width = 'min(620px, calc(100vw - 24px))';
+  dlg2.className = 'pick';
+  dlg2.style.width = '';
   dlg2.innerHTML = `
   <div class="dlg-head"><h2>Choisir un atelier</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
   <div class="dlg-body picker">
@@ -1073,7 +1075,7 @@ function openPicker(niveau, onPick) {
   };
   render();
   dlg2.showModal();
-  $('#pk-q').focus();
+  focusSearch($('#pk-q'));
   dlg2.oninput = (e) => { if (e.target.id === 'pk-q') { st.q = e.target.value; render(); } };
   dlg2.onclick = (e) => {
     const p = e.target.closest('[data-pick]');
@@ -4341,7 +4343,7 @@ function atelierPicker({ titre = 'Choisir un atelier', where = '', niv, anneeIso
   const lv = activeLevels();
   const st = { niv: niv && (niv === 'tous' || levelOf(niv)) ? niv : (lv[0] ? lv[0].code : 'tous'), q: '', creer: false, autres: !!S.ui.planAutres };
   const an = anneeOf(anneeIso || todayISO()) || anneeCourante();
-  dlg2.className = ''; dlg2.style.width = 'min(640px, calc(100vw - 24px))';
+  dlg2.className = 'pick'; dlg2.style.width = '';
   const render = () => {
     const words = norm(st.q).split(/\s+/).filter(Boolean);
     const list = S.ateliers.filter((a) => {
@@ -4377,7 +4379,7 @@ function atelierPicker({ titre = 'Choisir un atelier', where = '', niv, anneeIso
       <div class="pk-list" id="pp-list"></div>
       <p><button class="add-link" data-act="pp-new">${I.plus} Créer un nouvel atelier</button></p>`}
     </div>`;
-    if (!st.creer) { render(); const q = $('#pp-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    if (!st.creer) { render(); focusSearch($('#pp-q'), true); }
     else $('#pp-titre').focus();
   };
   const done = (atelierId) => { dlg2.close(); onPick(atelierId, st.niv); };
@@ -5290,7 +5292,7 @@ function pgSeqPicker(pr, d, rowId, per) {
   const lv = activeLevels();
   const st = { q: '', creer: false, niv: lv.map((l) => l.code) };
   const cellSeqs = () => pgCell(pr, rowId, per).seqs;
-  dlg2.className = ''; dlg2.style.width = 'min(620px, calc(100vw - 24px))';
+  dlg2.className = 'pick'; dlg2.style.width = '';
   const item = (q) => `<button class="pk-item pg-pk" data-pick="${q.id}"><span><strong>${esc(q.titre)}</strong><small>${(q.niveaux || []).length ? sortCodes(q.niveaux).map((c) => gm(c, 'sm')).join('') : ''} ${esc([q.domaine, (q.periodes || []).join(', '), S.settings.annees.filter((y) => (q.annees || []).includes(y.id)).map((y) => y.nom).join(', ')].filter(Boolean).join(' · '))}</small></span></button>`;
   const render = () => {
     const words = norm(st.q).split(/\s+/).filter(Boolean);
@@ -5318,7 +5320,7 @@ function pgSeqPicker(pr, d, rowId, per) {
         <div class="pk-list" id="pgp-list"></div>
         <p><button class="add-link" data-act="pgp-new">${I.plus} Créer une nouvelle séquence</button></p>`}
     </div>`;
-    if (st.creer) $('#pgp-titre').focus(); else { render(); $('#pgp-q').focus(); }
+    if (st.creer) $('#pgp-titre').focus(); else { render(); focusSearch($('#pgp-q')); }
   };
   const done = async (q) => {
     const ch = await pgAttach(pr, d, rowId, per, q);
@@ -5723,7 +5725,7 @@ function prgWeekAddDialog(pr, an, p) {
 function prgSeqPicker({ an, per, dom, niv, where, onPick }) {
   const lv = activeLevels();
   const st = { q: '', creer: false, niv: niv ? [niv] : lv.map((l) => l.code) };
-  dlg2.className = ''; dlg2.style.width = 'min(600px, calc(100vw - 24px))';
+  dlg2.className = 'pick'; dlg2.style.width = '';
   const item = (q) => `<button class="pk-item pg-pk" data-pick="${q.id}"><span><strong>${esc(q.titre)}</strong><small>${(q.niveaux || []).length ? sortCodes(q.niveaux).map((c) => gm(c, 'sm')).join('') : ''} ${esc([q.domaine, (q.periodes || []).join(', ')].filter(Boolean).join(' · '))}</small></span></button>`;
   const render = () => {
     const words = norm(st.q).split(/\s+/).filter(Boolean);
@@ -5744,7 +5746,7 @@ function prgSeqPicker({ an, per, dom, niv, where, onPick }) {
       <p class="muted small">Domaine : ${esc(pgDomLabel(dom))}. Période : ${esc(per)}. Année : ${esc(an.nom)}.</p>
       <div class="actions"><button class="btn" data-act="ps-back">Retour à la liste</button><span class="spacer"></span><button class="btn primary" data-act="ps-save">Créer et lier</button></div></div>`
     : `<input type="search" id="ps-q" placeholder="Rechercher ou taper le titre d’une nouvelle séquence…" value="${esc(st.q)}" aria-label="Rechercher une séquence"><div class="pk-list" id="ps-list"></div><p><button class="add-link" data-act="ps-new">${I.plus} Créer une nouvelle séquence</button></p>`}</div>`;
-    if (st.creer) $('#ps-titre').focus(); else { render(); $('#ps-q').focus(); }
+    if (st.creer) $('#ps-titre').focus(); else { render(); focusSearch($('#ps-q')); }
   };
   paint(); dlg2.showModal();
   dlg2.oninput = (e) => { if (e.target.id === 'ps-q') { st.q = e.target.value; render(); } };
@@ -5768,7 +5770,7 @@ function prgSeqPicker({ an, per, dom, niv, where, onPick }) {
 }
 function prgDocPicker(already, onPick) {
   const st = { q: '' };
-  dlg2.className = ''; dlg2.style.width = 'min(600px, calc(100vw - 24px))';
+  dlg2.className = 'pick'; dlg2.style.width = '';
   dlg2.innerHTML = `<div class="dlg-head"><h2>Ajouter un document</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
   <div class="dlg-body picker"><input type="search" id="pd-q" placeholder="Rechercher dans la documentation…" aria-label="Rechercher un document"><div class="pk-list" id="pd-list"></div>
   <p class="muted small">Les documents viennent de l’onglet Documentation. Pour en ajouter un nouveau, déposez-le d’abord dans un de ses dossiers.</p></div>`;
@@ -5779,7 +5781,7 @@ function prgDocPicker(already, onPick) {
     $('#pd-list').innerHTML = list.map((d) => `<button class="pk-item" data-pick="${d.id}"><span class="pk-th">${d.thumb ? `<img src="${d.thumb}" alt="">` : esc(d.kind === 'lien' ? 'Lien' : (KIND_LABEL[d.fileKind] || 'Doc'))}</span><span><strong>${esc(d.titre)}</strong><small>${I.folder} ${esc(folderLabel(d.dossierId))}</small></span></button>`).join('')
       || `<p class="muted" style="padding:10px 6px">${S.documents.length ? 'Aucun document ne correspond.' : 'La documentation est vide pour l’instant.'}</p>`;
   };
-  render(); dlg2.showModal(); $('#pd-q').focus();
+  render(); dlg2.showModal(); focusSearch($('#pd-q'));
   dlg2.oninput = (e) => { if (e.target.id === 'pd-q') { st.q = e.target.value; render(); } };
   dlg2.onchange = null;
   dlg2.onkeydown = (e) => { if (e.key === 'Enter' && e.target.id === 'pd-q') { const f = $('#pd-list .pk-item'); if (f) { e.preventDefault(); f.click(); } } };

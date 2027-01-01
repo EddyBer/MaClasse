@@ -179,6 +179,11 @@ dialog{border:none;border-radius:16px;padding:0;background:var(--sheet);color:va
 dialog::backdrop{background:rgba(18,26,44,.5)}
 dialog[open]{display:flex;flex-direction:column}
 dialog.wide{width:min(1200px,calc(100vw - 24px));height:min(880px,calc(100vh - 24px))}
+/* fenêtres de choix (« + atelier », séquence, document) : taille fixe, la liste occupe la place */
+dialog.pick{width:min(640px,calc(100vw - 24px));height:min(720px,calc(100vh - 24px));height:min(720px,calc(100dvh - 24px))}
+dialog.pick .dlg-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+dialog.pick .picker{flex:1 1 auto;min-height:0}
+dialog.pick .pk-list{flex:1 1 auto;min-height:160px;max-height:none}
 .dlg-head{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line);flex:none}
 .dlg-head h2{flex:1;font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dlg-body{padding:18px 20px;overflow:auto}
