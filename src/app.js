@@ -1121,7 +1121,12 @@ function defaultCreneaux() {
     creneau('15:30', '16:20', 'Ateliers et bilan de la journée', false),
   ];
 }
-const modele = () => S.journaux.find((j) => j.estModele);
+const modele = () => S.journaux.find((j) => j.estModele && !j.jourSemaine) || S.journaux.find((j) => j.estModele);
+/* emploi du temps : une journée type propre à un jour de la semaine (sinon, la journée type commune) */
+const JOURS_NOMS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const dayModel = (wd) => S.journaux.find((j) => j.estModele && j.jourSemaine === wd) || null;
+const modeleFor = (iso) => (isISO(iso) && dayModel(parseISO(iso).getDay())) || modele();
+const modelLabel = (j) => (j.jourSemaine ? `Journée type du ${JOURS_NOMS[j.jourSemaine]}` : 'Journée type');
 const journalOn = (iso) => S.journaux.find((j) => !j.estModele && j.date === iso);
 const datedJournals = () => S.journaux.filter((j) => !j.estModele).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 function newModel() {
@@ -1150,7 +1155,7 @@ async function addJournal(j) { await DB.put('journaux', j); S.journaux.push(j); 
 async function createJournalFromModel(date, mode) {
   const existing = journalOn(date);
   if (existing) return existing;
-  const j = await cloneJournal(modele(), date, { garderAteliers: mode === 'modele', viderTextes: mode === 'horaires' });
+  const j = await cloneJournal(modeleFor(date), date, { garderAteliers: mode === 'modele', viderTextes: mode === 'horaires' });
   const p = planFor(date); if (p && j.kind !== 'fichier') prefillJournal(j, p);
   return addJournal(j);
 }
@@ -1235,6 +1240,7 @@ function renderJournalList() {
   watchTree(box);
   box.innerHTML = `
     <a class="jr-item model ${m.id === active ? 'active' : ''}" href="#journaux/${m.id}"><strong>Journée type</strong><small>Le modèle des nouveaux cahiers</small></a>
+    ${S.journaux.filter((x) => x.estModele && x.jourSemaine).sort((a, b) => a.jourSemaine - b.jourSemaine).map((x) => `<a class="jr-item model day ${x.id === active ? 'active' : ''}" href="#journaux/${x.id}"><strong>${esc(cap(JOURS_NOMS[x.jourSemaine]))}</strong><small>Journée type de ce jour</small></a>`).join('')}
     ${treeHTML('journaux', entries, { activeId: active, openAll: words.length > 0 })}
     ${list.length ? '' : `<p class="muted" style="padding:10px 4px">${S.ui.jq ? 'Aucun résultat.' : 'Aucun cahier journal pour l’instant. Créez le premier à partir de la journée type.'}</p>`}`;
 }
@@ -1294,7 +1300,7 @@ function renderJournalEditor(j) {
   <div class="ed-head">
     <div class="ed-title">
       ${j.estModele
-        ? '<h2 class="ed-date">Journée type</h2><p class="muted">Point de départ de chaque nouveau cahier journal : horaires, rituels, activités qui reviennent. Modifiez-la comme une journée normale.</p>'
+        ? (j.jourSemaine ? `<h2 class="ed-date">${esc(modelLabel(j))}</h2><p class="muted">Point de départ des cahiers journaux du ${JOURS_NOMS[j.jourSemaine]}. Les autres jours partent de la journée type commune. <a href="#edt">Voir l’emploi du temps de la semaine</a></p>` : '<h2 class="ed-date">Journée type</h2><p class="muted">Point de départ de chaque nouveau cahier journal : horaires, rituels, activités qui reviennent. Modifiez-la comme une journée normale. Un jour de la semaine peut avoir sa propre journée type : voir l’<a href="#edt">emploi du temps</a>.</p>')
         : `<h2 class="ed-date" id="ed-date-label">${esc(fmtLong(j.date))}</h2>
            <div class="ed-meta"><label class="inline">Date <input type="date" data-jf="date" value="${esc(j.date || '')}"></label>${isFile ? `<span>Fichier : ${esc(j.fileName || '')}</span>` : ''}${(() => { const h = isISO(j.date) && horsClasse(j.date); return h ? `<span class="off-tag" title="Selon le calendrier scolaire">${esc(h.nom)}</span>` : ''; })()}</div>
            <input class="ed-theme" data-jf="titre" value="${esc(j.titre || '')}" placeholder="Thème, projet ou événement du jour (facultatif)" aria-label="Thème du jour">`}
@@ -1306,7 +1312,7 @@ function renderJournalEditor(j) {
         ? `<button class="btn" data-act="j-replace">Remplacer le fichier</button><button class="btn primary" data-act="j-open">${j.fileKind === 'pdf' || j.fileKind === 'image' ? 'Ouvrir' : 'Ouvrir dans Word'}</button>`
         : '<button class="btn" data-act="j-print">Imprimer</button><button class="btn" data-act="j-word">Exporter en Word</button>'}
       ${!j.estModele && !isFile ? '<button class="btn quiet" data-act="j-setmodel">En faire la journée type</button>' : ''}
-      ${j.estModele ? '<button class="btn quiet" data-act="j-resetmodel">Revenir à la journée type d’origine</button>' : '<button class="btn quiet danger" data-act="j-del">Supprimer</button>'}
+      ${j.estModele ? (j.jourSemaine ? '<button class="btn quiet danger" data-act="j-dropday">Revenir à la journée type commune</button>' : '<button class="btn quiet" data-act="j-resetmodel">Revenir à la journée type d’origine</button>') : '<button class="btn quiet danger" data-act="j-del">Supprimer</button>'}
     </div>
   </div>
   ${isFile || j.estModele ? '' : planNoteHTML(j)}
@@ -1394,12 +1400,18 @@ function renderJournalEditor(j) {
         await saveNow('journaux', j); if (old) await dropFile(old); diskSyncSoon();
         renderJournalEditor(j); renderJournalList(); toast('Fichier remplacé.');
       }, false); break;
+      case 'j-dropday':
+        if (confirm(`Supprimer la journée type du ${JOURS_NOMS[j.jourSemaine]} ? Les prochains cahiers de ce jour partiront de la journée type commune.`)) {
+          await flushSaves(); await DB.del('journaux', j.id); S.journaux = S.journaux.filter((x) => x !== j);
+          location.hash = '#edt';
+        }
+        break;
       case 'j-setmodel':
-        if (confirm('Remplacer la journée type par l’organisation de cette journée ? Les prochains cahiers journaux partiront de celle-ci.')) {
-          const m = modele();
+        if (confirm(`Remplacer la ${modelLabel(modeleFor(j.date)).toLowerCase()} par l’organisation de cette journée ? Les prochains cahiers journaux partiront de celle-ci.`)) {
+          const m = modeleFor(j.date);
           m.creneaux = JSON.parse(JSON.stringify(j.creneaux)).map((x) => ({ ...x, id: uid() }));
           m.materiel = j.materiel || '';
-          await saveNow('journaux', m); toast('Journée type mise à jour.');
+          await saveNow('journaux', m); toast(`${modelLabel(m)} mise à jour.`);
         }
         break;
       case 'j-resetmodel':
@@ -1431,8 +1443,8 @@ function newJournalDialog() {
     <label class="field"><span>Date</span><input type="date" id="nj-date" value="${def}"></label>
     <p class="warn" id="nj-warn" hidden></p>
     <fieldset class="field stack" style="gap:8px"><legend>Point de départ</legend>
-      <label class="radio"><input type="radio" name="nj-src" value="modele" checked> La journée type, avec ses contenus</label>
-      <label class="radio"><input type="radio" name="nj-src" value="horaires"> La journée type, horaires seulement</label>
+      <label class="radio"><input type="radio" name="nj-src" value="modele" checked> La journée type de ce jour (emploi du temps), avec ses contenus</label>
+      <label class="radio"><input type="radio" name="nj-src" value="horaires"> La journée type de ce jour, horaires seulement</label>
       <label class="radio"><input type="radio" name="nj-src" value="copie" ${list.length ? '' : 'disabled'}> La copie d’un cahier journal existant</label>
       <select id="nj-copy" ${list.length ? '' : 'disabled'} aria-label="Cahier journal à copier">${list.map((j) => `<option value="${j.id}">${esc(fmtLong(j.date))}${j.titre ? ' – ' + esc(j.titre) : ''}</option>`).join('')}</select>
     </fieldset>
@@ -1630,7 +1642,7 @@ const JX_PAUSE = /r[ée]cr[ée]|m[ée]ridien|cantine|repas|d[ée]jeuner|pause/i;
 function journalDocHTML(j) {
   const lv = activeLevels(); const s = S.settings;
   const title = 'Cahier journal';
-  const sub = [j.estModele ? 'Journée type' : fmtLong(j.date), j.titre].filter(Boolean).join(' · ');
+  const sub = [j.estModele ? modelLabel(j) : fmtLong(j.date), j.titre].filter(Boolean).join(' · ');
   const dots = lv.map((l) => `<span class="jx-dot" style="background:${esc(l.couleur)}">&nbsp;</span>`).join('');
   const edge = (l) => mixHex(l.couleur, '#000000', 0.12);
   const pauseRow = (a, b, moment, texte) => `<tr><td class="jx-h"><b>${esc(a)}${b ? ' – ' + esc(b) : ''}</b><br>${esc(moment)}</td><td class="jx-c jx-pause" colspan="${lv.length}">${texte}</td></tr>`;
@@ -1664,7 +1676,7 @@ function wordDoc(title, body) {
 }
 function exportJournalWord(j) {
   const html = wordDoc('Cahier journal', journalDocHTML(j));
-  download(new Blob(['\ufeff', html], { type: 'application/msword' }), `cahier-journal-${j.estModele ? 'journee-type' : j.date}.doc`);
+  download(new Blob(['\ufeff', html], { type: 'application/msword' }), `cahier-journal-${j.estModele ? 'journee-type' + (j.jourSemaine ? '-' + JOURS_NOMS[j.jourSemaine] : '') : j.date}.doc`);
   toast('Fichier Word téléchargé. Word peut afficher un message sur le format : acceptez l’ouverture.');
 }
 
@@ -2166,7 +2178,7 @@ async function loadAll() {
   S.eleves = (el && el.list) || [];
   S.elevesModifie = (el && el.modifie) || 0;
   S.etq = { ...etqDefaults(), ...((await DB.get('meta', 'etiquettes')) || {}), key: 'etiquettes' };
-  const models = S.journaux.filter((j) => j.estModele);
+  const models = S.journaux.filter((j) => j.estModele && !j.jourSemaine);
   if (!models.length) { const m = newModel(); await DB.put('journaux', m); S.journaux.push(m); }
   S.ui.af = null; S.ctx = {};
 }
@@ -4075,7 +4087,7 @@ async function dataAfterChoose() {
   const n = idx ? Object.keys(idx.items).filter((k) => !k.startsWith('classe/')).length : 0;
   if (!n) { await dataSync({ verbose: true }); return; }
   const date = idx.modifie ? new Date(idx.modifie).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }) : '';
-  const local = [...localItems().keys()].filter((k) => !k.startsWith('classe/') && k !== 'journaux/modele').length;
+  const local = [...localItems().keys()].filter((k) => !k.startsWith('classe/') && !k.startsWith('journaux/modele')).length;
   const choix = await askChoice('Ce dossier contient déjà des données',
     `Il contient ${plural(n, 'élément', 'éléments')} de l’application${date ? `, modifiés le ${date}` : ''}. Ce navigateur en contient ${local}. « Réunir » garde tout et prend la version la plus récente de chaque élément. « Prendre le dossier » remplace le contenu de ce navigateur par celui du dossier.`,
     [{ v: 'dossier', t: 'Prendre le dossier' }, { v: 'fusion', t: 'Réunir les deux' }]);
@@ -6615,6 +6627,144 @@ routes.periode = function viewPeriode() {
     else if (act === 'pv-day') { const j = journalOn(b.dataset.d); if (j) location.hash = '#journaux/' + j.id; else if (confirm(`Préparer le cahier journal du ${fmtDay(b.dataset.d).toLowerCase()} à partir de la journée type${planFor(b.dataset.d) ? ' et de la planification' : ''} ?`)) { const nj = await createJournalFromModel(b.dataset.d, 'modele'); location.hash = '#journaux/' + nj.id; } }
     else if (act === 'pv-prg') { S.ui.prg = { ...(S.ui.prg || {}), an: an.id, per: p.nom }; }
     else if (act === 'pv-print') printHTML(`<div class="pr pv-pr">${prHead('Période ' + p.nom, `${an.nom} · du ${fmtDM(p.debut)} au ${fmtDM(p.fin)}`)}${$('#pv-table').outerHTML}</div>`);
+  };
+};
+
+/* =====================================================================
+   Emploi du temps : journées types par jour de la semaine, vue de la semaine, volumes horaires
+   ===================================================================== */
+const EDT_CATS = [
+  ...PROGRAMME.map((d) => ({ key: d.key, nom: d.court, col: domCol(d.key) })),
+  { key: 'ateliers', nom: 'Ateliers (plusieurs domaines)', col: '#E9E2D2' },
+  { key: 'vie', nom: 'Accueil, rituels, vie de classe', col: '#E4DEEF' },
+  { key: 'sieste', nom: 'Sieste et repos', col: '#D6E2EE' },
+  { key: 'recre', nom: 'Récréation', col: '#EFE8DA' },
+];
+const edtCatOf = (k) => EDT_CATS.find((c) => c.key === k) || null;
+const EDT_GUESS = [
+  ['recre', /r[ée]cr[ée]/], ['sieste', /sieste|repos/], ['physique', /motricit|activit[ée]s? physique|sport|danse|parcours|jeux? collectif|gym|piscine|v[ée]lo/],
+  ['vie', /accueil|rituel|appel|habillage|hygi[èe]ne|toilette|cantine|repas|go[uû]ter|passage|rangement/],
+  ['langage', /langage|phonolog|lecture|album|graphisme|[ée]criture|vocabulaire|conte|comptine|po[ée]sie|pr[ée]nom/],
+  ['maths', /math|nombre|compt|forme|grandeur|num[ée]ra|quantit/], ['arts', /art|peinture|dessin|musique|chant|chorale|modelage/],
+  ['monde', /monde|science|vivant|mati[èe]re|objet|explor|d[ée]couvr|jardin/], ['reperes', /rep[èe]re|espace|calendrier/], ['evar', /evar|vie affective|[ée]motion/],
+  ['ateliers', /atelier/],
+];
+function edtGuess(t) { const n = norm(String(t || '')); for (const [k, re] of EDT_GUESS) if (re.test(n)) return k; return null; }
+/* domaine d'un créneau pour un niveau : choisi à la main, sinon deviné d'après les textes */
+function edtCat(c, code) {
+  if (c.commun) return c.domaine || edtGuess(c.moment) || edtGuess((c.cells.commun || {}).texte) || 'autres';
+  const cell = (c.cells || {})[code] || {};
+  return cell.domaine || edtGuess(cell.texte) || c.domaine || edtGuess(c.moment) || 'autres';
+}
+const edtDays = () => [...S.settings.jours].filter((d) => d >= 1 && d <= 6).sort((a, b) => a - b);
+const fmtHM = (m) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+const fmtDur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}` : `${m} min`);
+function edtVolumes() {
+  const lv = activeLevels(); const vol = {}; const tot = {}; const phys = {}; const recre = [];
+  lv.forEach((l) => { vol[l.code] = {}; tot[l.code] = 0; phys[l.code] = []; });
+  for (const wd of edtDays()) {
+    const m = dayModel(wd) || modele(); const cs = jnSlots(m); const half = { am: 0, pm: 0 };
+    const physDay = {};
+    for (const x of cs) {
+      if (x.a == null || x.b == null || x.b <= x.a) continue; const d = x.b - x.a;
+      for (const l of lv) { const k = edtCat(x.c, l.code); vol[l.code][k] = (vol[l.code][k] || 0) + d; tot[l.code] += d; if (k === 'physique') physDay[l.code] = true; }
+      if (x.c.commun ? edtCat(x.c, 'commun') === 'recre' : lv.length && lv.every((l) => edtCat(x.c, l.code) === 'recre')) half[x.a < 12 * 60 ? 'am' : 'pm'] += d;
+    }
+    lv.forEach((l) => { if (!physDay[l.code]) phys[l.code].push(wd); });
+    for (const h of ['am', 'pm']) if (half[h] > 30 || half[h] < 15) recre.push({ wd, h, m: half[h] });
+  }
+  return { lv, vol, tot, phys, recre };
+}
+function edtGridHTML(ppm = 1.5, pr = false) {
+  const days = edtDays(); const lv = activeLevels();
+  const cols = days.map((wd) => { const m = dayModel(wd) || modele(); return { wd, m, own: !!dayModel(wd), cs: jnSlots(m).filter((x) => x.a != null && x.b != null && x.b > x.a) }; });
+  const all = cols.flatMap((c) => c.cs); if (!all.length) return '<p class="muted">Aucun créneau avec des horaires.</p>';
+  const t0 = Math.floor(Math.min(...all.map((x) => x.a)) / 30) * 30, t1 = Math.ceil(Math.max(...all.map((x) => x.b)) / 30) * 30;
+  const H = (t1 - t0) * ppm; const y = (m) => ((m - t0) * ppm).toFixed(1);
+  let axis = ''; for (let m = t0; m <= t1; m += 30) axis += `<div class="edt-tick${m % 60 ? ' half' : ''}" style="top:${y(m)}px"><span>${m % 60 ? '' : fmtHM(m).replace(' 00', '')}</span></div>`;
+  const block = (col, x) => {
+    const c = x.c; const h = (x.b - x.a) * ppm; const small = h < 34;
+    const k0 = c.commun ? edtCat(c, 'commun') : null;
+    const inner = c.commun
+      ? `${small || !String((c.cells.commun || {}).texte || '').trim() ? '' : `<span class="edt-tx">${esc(String(c.cells.commun.texte).trim())}</span>`}`
+      : `<div class="edt-lv">${lv.map((l) => { const cell = (c.cells || {})[l.code] || {}; const k = edtCat(c, l.code); const at = (cell.ateliers || []).length; return `<div style="--lc:${esc(l.couleur)};background:${(edtCatOf(k) || {}).col || 'transparent'}" title="${esc(l.nom)} : ${esc((edtCatOf(k) || {}).nom || 'Domaine à préciser')}"><b>${esc(l.code)}</b>${small ? '' : `<span>${esc(String(cell.texte || '').trim() || (at ? plural(at, 'atelier', 'ateliers') : ''))}</span>`}</div>`; }).join('')}</div>`;
+    return `<${pr ? 'div' : 'button'} class="edt-b${k0 === 'recre' ? ' recre' : ''}${small ? ' small' : ''}${c.commun ? '' : ' multi'}" ${pr ? '' : `data-act="edt-slot" data-wd="${col.wd}" data-cid="${c.id}"`} style="top:${y(x.a)}px;height:${Math.max(14, h - 2).toFixed(1)}px;${k0 ? `background:${(edtCatOf(k0) || {}).col || '#eee'}` : ''}" title="${esc(c.moment || '')} · ${esc(c.debut || '')} – ${esc(c.fin || '')}">
+      <span class="edt-h"><b>${esc(c.moment || 'Sans titre')}</b><i>${esc(c.debut || '')}${small ? '' : ' – ' + esc(c.fin || '')}</i></span>${inner}</${pr ? 'div' : 'button'}>`;
+  };
+  const gaps = (col) => { let g = ''; for (let i = 1; i < col.cs.length; i++) { const a = col.cs[i - 1].b, b = col.cs[i].a; if (b - a >= 45) g += `<div class="edt-gap" style="top:${y(a)}px;height:${((b - a) * ppm - 2).toFixed(1)}px"><span>Pause méridienne</span></div>`; } return g; };
+  return `<div class="edt-grid" style="--n:${days.length}">
+    <div class="edt-corner"></div>
+    ${cols.map((col) => `<div class="edt-dh"><b>${esc(cap(JOURS_NOMS[col.wd]))}</b>${pr ? '' : `<span class="edt-badge${col.own ? ' own' : ''}">${col.own ? 'journée propre' : 'journée type commune'}</span>
+      <span class="edt-acts">${col.own ? `<a class="add-link" href="#journaux/${col.m.id}">Modifier</a> · <button class="add-link" data-act="edt-drop" data-wd="${col.wd}">Revenir à la commune</button>` : `<button class="add-link" data-act="edt-perso" data-wd="${col.wd}">Personnaliser ce jour</button>`}</span>`}</div>`).join('')}
+    <div class="edt-axis" style="height:${H}px">${axis}</div>
+    ${cols.map((col) => `<div class="edt-col" style="height:${H}px" data-wd="${col.wd}">${axis.replace(/<span>[^<]*<\/span>/g, '')}${gaps(col)}${col.cs.map((x) => block(col, x)).join('')}</div>`).join('')}
+  </div>`;
+}
+function edtVolumesHTML(v) {
+  const cats = EDT_CATS.concat([{ key: 'autres', nom: 'Domaine à préciser', col: '#EEE' }]).filter((c) => v.lv.some((l) => v.vol[l.code][c.key]));
+  const nb = edtDays().length;
+  return `<table class="edt-vol"><thead><tr><th>Domaine</th>${v.lv.map((l) => `<th><span class="edt-dot" style="background:${esc(l.couleur)}"></span>${esc(l.nom)}</th>`).join('')}</tr></thead><tbody>
+    ${cats.map((c) => `<tr><th><span class="edt-sw" style="background:${c.col}"></span>${esc(c.nom)}</th>${v.lv.map((l) => { const m = v.vol[l.code][c.key] || 0; return `<td>${m ? `<b>${fmtDur(m)}</b> <small>${Math.round((m / Math.max(1, v.tot[l.code])) * 100)} %</small>` : '<span class="muted">—</span>'}</td>`; }).join('')}</tr>`).join('')}
+    </tbody><tfoot><tr><th>Temps de classe par semaine (${plural(nb, 'jour', 'jours')})</th>${v.lv.map((l) => `<td><b>${fmtDur(v.tot[l.code])}</b></td>`).join('')}</tr></tfoot></table>`;
+}
+function edtChecksHTML(v) {
+  const items = [];
+  const noPhys = v.lv.filter((l) => v.phys[l.code].length);
+  items.push(noPhys.length ? `<li class="ko">Pas d’activité physique prévue : ${noPhys.map((l) => `${esc(l.code)} le ${v.phys[l.code].map((d) => JOURS_NOMS[d]).join(', ')}`).join(' ; ')}.</li>` : '<li class="ok">Une activité physique chaque jour, pour chaque niveau.</li>');
+  items.push(v.recre.length ? `<li class="ko">Récréations hors de la fourchette de 15 à 30 minutes par demi-journée : ${v.recre.map((r) => `${JOURS_NOMS[r.wd]} ${r.h === 'am' ? 'matin' : 'après-midi'} (${r.m} min)`).join(', ')}.</li>` : '<li class="ok">Récréations de 15 à 30 minutes par demi-journée.</li>');
+  const autres = v.lv.some((l) => v.vol[l.code].autres);
+  if (autres) items.push('<li class="ko">Certains créneaux n’ont pas de domaine : touchez-les dans la grille pour le choisir.</li>');
+  return `<ul class="edt-checks">${items.join('')}</ul><p class="muted small">Les domaines sont devinés d’après le nom et le contenu des créneaux ; touchez un créneau pour les corriger. Repères : 24 heures d’enseignement par semaine ; récréations de 15 à 30 minutes par demi-journée à l’école maternelle.</p>`;
+}
+function edtSlotDialog(wd, cid) {
+  const m = dayModel(wd) || modele(); const c = (m.creneaux || []).find((x) => x.id === cid); if (!c) return;
+  const sel = (name, val) => `<select data-edt="${name}"><option value="">Deviné automatiquement${(() => { const g = name === 'commun' ? edtGuess(c.moment) || edtGuess((c.cells.commun || {}).texte) : edtGuess(((c.cells || {})[name] || {}).texte) || edtGuess(c.moment); return g ? ' : ' + esc(edtCatOf(g).nom) : ''; })()}</option>${EDT_CATS.map((k) => `<option value="${k.key}" ${val === k.key ? 'selected' : ''}>${esc(k.nom)}</option>`).join('')}</select>`;
+  dlg.className = ''; dlg.style.width = '';
+  dlg.innerHTML = `<div class="dlg-head"><h2>${esc(c.moment || 'Créneau')} · ${esc(c.debut || '')} – ${esc(c.fin || '')}</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
+    <div class="dlg-body">
+      <p class="muted">${m.jourSemaine ? `Journée type du ${JOURS_NOMS[m.jourSemaine]}.` : `Journée type commune : le changement vaut pour tous les jours qui la suivent${dayModel(wd) ? '' : ` (dont le ${JOURS_NOMS[wd]})`}.`}</p>
+      ${c.commun ? `<label class="field"><span>Domaine (tous ensemble)</span>${sel('commun', c.domaine)}</label>`
+        : activeLevels().map((l) => `<label class="field"><span><span class="edt-dot" style="background:${esc(l.couleur)}"></span>${esc(l.nom)}${String(((c.cells || {})[l.code] || {}).texte || '').trim() ? ` : <i>${esc(String(c.cells[l.code].texte).trim().slice(0, 60))}</i>` : ''}</span>${sel(l.code, ((c.cells || {})[l.code] || {}).domaine)}</label>`).join('')}
+    </div>
+    <div class="dlg-foot"><a class="btn" href="#journaux/${m.id}" data-act="close-go">Modifier horaires et contenus</a><button class="btn primary" data-act="edt-save">Enregistrer</button></div>`;
+  dlg.showModal();
+  dlg.onclick = async (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'close') dlg.close();
+    else if (b.dataset.act === 'close-go') dlg.close();
+    else if (b.dataset.act === 'edt-save') {
+      $$('select[data-edt]', dlg).forEach((s) => { const k = s.dataset.edt; if (k === 'commun') { if (s.value) c.domaine = s.value; else delete c.domaine; } else { c.cells[k] = c.cells[k] || { texte: '', ateliers: [] }; if (s.value) c.cells[k].domaine = s.value; else delete c.cells[k].domaine; } });
+      await saveNow('journaux', m); dlg.close(); routes.edt();
+    }
+  };
+}
+routes.edt = function viewEdt() {
+  const v = edtVolumes();
+  main.innerHTML = `
+  <header class="page-head"><h1>Emploi du temps</h1>
+    <div class="actions"><button class="btn" data-act="edt-print">Imprimer</button></div></header>
+  <p class="lead muted">La semaine type, jour par jour. Chaque jour part de la journée type commune ou de sa propre journée type : les nouveaux cahiers journaux de ce jour en reprennent les horaires et les contenus.</p>
+  <div class="edt-wrap">${edtGridHTML(1.5)}</div>
+  <div class="edt-leg">${EDT_CATS.map((c) => `<span><i style="background:${c.col}"></i>${esc(c.nom)}</span>`).join('')}</div>
+  <h2 class="sec-title">Volumes horaires par semaine</h2>
+  <div class="edt-volwrap">${edtVolumesHTML(v)}${edtChecksHTML(v)}</div>`;
+  main.onclick = async (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const wd = +b.dataset.wd; const act = b.dataset.act;
+    if (act === 'edt-slot') edtSlotDialog(wd, b.dataset.cid);
+    else if (act === 'edt-perso') {
+      const base = modele(); const m = JSON.parse(JSON.stringify(base));
+      Object.assign(m, { id: 'modele-' + wd, jourSemaine: wd, titre: 'Journée type du ' + JOURS_NOMS[wd], createdAt: Date.now(), updatedAt: Date.now() });
+      m.creneaux.forEach((c) => { c.id = uid(); });
+      S.journaux.push(m); await saveNow('journaux', m);
+      toast(`Le ${JOURS_NOMS[wd]} a maintenant sa propre journée type.`); location.hash = '#journaux/' + m.id;
+    } else if (act === 'edt-drop') {
+      const m = dayModel(wd); if (!m || !confirm(`Supprimer la journée type du ${JOURS_NOMS[wd]} ? Ce jour suivra de nouveau la journée type commune.`)) return;
+      await flushSaves(); await DB.del('journaux', m.id); S.journaux = S.journaux.filter((x) => x !== m); routes.edt();
+    } else if (act === 'edt-print') {
+      const vv = edtVolumes();
+      printHTML(`<div class="pr edt-pr">${prHead('Emploi du temps', anneeCourante() ? anneeCourante().nom : '')}${edtGridHTML(1.0, true)}<div class="edt-leg">${EDT_CATS.map((c) => `<span><i style="background:${c.col}"></i>${esc(c.nom)}</span>`).join('')}</div><div class="edt-pr-vol"><div class="pr-title" style="font-size:16px;margin:0 0 8px">Volumes horaires par semaine</div>${edtVolumesHTML(vv)}</div></div>`);
+    }
   };
 };
 

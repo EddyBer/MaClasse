@@ -79,6 +79,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
     <li><a href="#aujourdhui">Aujourd’hui</a></li>
     <li><a href="#journee">Mode journée</a></li>
     <li><a href="#periode">Période</a></li>
+    <li><a href="#edt">Emploi du temps</a></li>
     <li><a href="#calendrier">Calendrier scolaire</a></li>
     <li class="grp">Préparer</li>
     <li><a href="#ateliers">Ateliers</a></li>
@@ -102,7 +103,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 <main>
 <header class="top">
   <h1>Ma classe : guide d’utilisation</h1>
-  <p>Ma classe aide la maîtresse d’une classe de maternelle multiniveau (PS, MS, GS) à organiser et préparer sa classe : ateliers, programmation, progressions, séquences, cahiers journaux, planification de la semaine, matériel, étiquettes et plan de classe. Ce guide présente chaque fonction, étape par étape.</p>
+  <p>Ma classe aide la maîtresse d’une classe de maternelle multiniveau (PS, MS, GS) à organiser et préparer sa classe : emploi du temps, ateliers, programmation, progressions, séquences, cahiers journaux, planification de la semaine, matériel, étiquettes et plan de classe. Ce guide présente chaque fonction, étape par étape.</p>
   <div class="btns"><a class="btn primary" href="../index.html">Ouvrir l’application</a><button class="btn menu-btn" type="button" onclick="document.getElementById('toc').classList.toggle('open')">Sommaire</button></div>
   <p class="tip"><b>À propos des captures</b>Les captures ont été faites avec une classe d’exemple : prénoms inventés, fiches fictives, mardi 8 décembre 2026 à 9 h 40. Cliquez sur une image pour l’agrandir.</p>
 </header>
@@ -114,6 +115,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
     <li><b>Ouvrir l’application</b> à l’adresse du site. Sur l’iPad, dans Safari : bouton Partager, puis <span class="k">Sur l’écran d’accueil</span>. Ma classe s’ouvre alors en plein écran comme une vraie application.</li>
     <li><b>Régler la classe</b> dans <span class="k">Réglages et sauvegarde</span> : nom de la classe, école, enseignante, niveaux actifs (TPS, PS, MS, GS et leurs couleurs) et jours de classe (par défaut lundi, mardi, jeudi et vendredi).</li>
     <li><b>Vérifier l’année scolaire</b> : dates de début et de fin, débuts des périodes, et le <a href="#calendrier">calendrier scolaire</a> (zone B par défaut).</li>
+    <li><b>Régler la journée type</b> (en tête des cahiers journaux) puis, si certains jours sont différents, l’<a href="#edt">emploi du temps</a>.</li>
     <li><b>Connecter OneDrive</b> pour retrouver les mêmes données sur l’ordinateur et sur l’iPad, et ne rien perdre (voir <a href="#sauvegarde">OneDrive et sauvegardes</a>).</li>
     <li><b>Ajouter les élèves</b> (onglet <span class="k">Élèves et étiquettes</span>) en collant simplement la liste des prénoms, puis les <b>ateliers</b> (vos fiches PDF ou Word).</li>
   </ol>
@@ -164,8 +166,31 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
   </ol>
 </section>
 
+<section id="edt">
+  <h2><span class="n">5</span>Emploi du temps</h2>
+  <p class="intro">La semaine type, jour par jour, avec les volumes horaires par domaine. Chaque jour de classe suit la journée type commune ou sa propre journée type, et ses nouveaux cahiers journaux en reprennent les horaires et les contenus.</p>
+  <figure><img src="captures/edt.webp" width="1366" height="1610" alt="Emploi du temps de la semaine : une colonne par jour, créneaux colorés par domaine, volumes horaires" loading="lazy"><figcaption>Le vendredi a sa propre journée (bibliothèque à 11 h 15) ; les autres jours suivent la journée type commune.</figcaption></figure>
+  <ol class="steps">
+    <li>Ouvrez l’onglet <span class="k">Emploi du temps</span> : une colonne par jour de classe, les créneaux à leur place dans la journée, la pause méridienne hachurée. Les créneaux découpés par niveau montrent la PS, la MS et la GS côte à côte (par exemple la sieste des PS).</li>
+    <li>Pour un jour différent des autres (motricité en salle, bibliothèque, décloisonnement…), cliquez sur <span class="k">Personnaliser ce jour</span> : la journée type commune est copiée pour ce jour et s’ouvre, modifiez-la comme un cahier journal (horaires, moments, contenus, ateliers).</li>
+    <li>Les journées propres à un jour apparaissent aussi dans la liste des cahiers journaux, sous la journée type. <span class="k">Revenir à la commune</span> supprime la journée propre.</li>
+    <li>Les nouveaux cahiers journaux d’un lundi partent de la journée du lundi (s’il en a une), ceux des autres jours de la journée type commune. La planification de la semaine s’y ajoute comme avant.</li>
+  </ol>
+  <div class="duo">
+    <figure><img src="captures/edt-journee-jour.webp" width="1366" height="900" alt="Journée type du vendredi dans l’éditeur de cahier journal" loading="lazy"><figcaption>La journée type du vendredi se modifie comme un cahier journal.</figcaption></figure>
+    <figure class="small"><img src="captures/edt-domaine.webp" width="560" height="252" alt="Choisir le domaine d’un créneau" loading="lazy"><figcaption>Touchez un créneau pour choisir son domaine, pour tous ou par niveau.</figcaption></figure>
+  </div>
+  <h3>Volumes horaires</h3>
+  <ol class="steps">
+    <li>Sous la grille, le temps passé par semaine dans chaque domaine, pour chaque niveau, en heures et en pourcentage, et le temps de classe total.</li>
+    <li>Le domaine de chaque créneau est deviné d’après son nom et son contenu (« Récréation », « Sieste », « Motricité », « Phonologie »…). Touchez un créneau pour le corriger ; un créneau sans domaine est signalé.</li>
+    <li>Deux repères sont vérifiés : une activité physique chaque jour pour chaque niveau, et des récréations de 15 à 30 minutes par demi-journée.</li>
+    <li><span class="k">Imprimer</span> : la semaine sur une page en paysage, puis les volumes horaires (pour l’affichage ou le classeur de l’inspection).</li>
+  </ol>
+</section>
+
 <section id="calendrier">
-  <h2><span class="n">5</span>Calendrier scolaire</h2>
+  <h2><span class="n">6</span>Calendrier scolaire</h2>
   <p class="intro">Le calendrier sert partout : page d’accueil, cahiers journaux, planification, progressions, périodes, anniversaires, vue période et mode journée.</p>
   <figure class="small"><img src="captures/reglages-calendrier.webp" width="980" height="1220" alt="Réglages du calendrier scolaire : zone, vacances, jours sans classe et calendrier de l’année" loading="lazy"><figcaption>Dans Réglages › Années scolaires › Calendrier scolaire.</figcaption></figure>
   <ol class="steps">
@@ -179,7 +204,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="ateliers">
-  <h2><span class="n">6</span>Ateliers</h2>
+  <h2><span class="n">7</span>Ateliers</h2>
   <p class="intro">La bibliothèque de vos fiches d’ateliers : PDF, Word (.docx, .doc, .odt) ou images. Chaque fiche peut être retrouvée, filtrée et utilisée partout ailleurs.</p>
   <figure><img src="captures/ateliers.webp" width="1366" height="900" alt="Bibliothèque d’ateliers avec aperçus et filtres" loading="lazy"><figcaption>Les ateliers, avec l’aperçu de la première page de chaque fiche.</figcaption></figure>
   <ol class="steps">
@@ -197,7 +222,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="programmation">
-  <h2><span class="n">7</span>Programmation</h2>
+  <h2><span class="n">8</span>Programmation</h2>
   <p class="intro">La programmation annuelle suit le programme officiel de maternelle : domaine, sous-domaine et rubrique, avec une colonne par période.</p>
   <figure><img src="captures/programmation.webp" width="1366" height="900" alt="Programmation annuelle par domaine et par période" loading="lazy"><figcaption>Chaque case se remplit pour la PS, la MS et la GS.</figcaption></figure>
   <ol class="steps">
@@ -209,7 +234,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="progressions">
-  <h2><span class="n">8</span>Progressions</h2>
+  <h2><span class="n">9</span>Progressions</h2>
   <p class="intro">Pour chaque période et chaque domaine, la progression semaine par semaine : objectifs et activités de chaque niveau, reliés entre eux.</p>
   <figure><img src="captures/progressions.webp" width="1366" height="900" alt="Progressions : semaines en lignes, niveaux en colonnes, objectifs et activités" loading="lazy"><figcaption>Période 2, domaine « Découvrir le monde du vivant » : objectifs à gauche, activités ciblées à droite.</figcaption></figure>
   <ol class="steps">
@@ -222,7 +247,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="sequences">
-  <h2><span class="n">9</span>Séquences</h2>
+  <h2><span class="n">10</span>Séquences</h2>
   <p class="intro">Une séquence regroupe des séances ; chaque séance contient ses ateliers, pour un ou plusieurs niveaux.</p>
   <figure><img src="captures/sequences.webp" width="1366" height="900" alt="Séquence avec ses séances et ateliers" loading="lazy"><figcaption>La séquence « Modeler et façonner » et ses deux séances.</figcaption></figure>
   <ol class="steps">
@@ -235,7 +260,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="journaux">
-  <h2><span class="n">10</span>Cahiers journaux</h2>
+  <h2><span class="n">11</span>Cahiers journaux</h2>
   <p class="intro">Un cahier journal par jour de classe, créé à partir de la journée type. Les créneaux peuvent être communs (« Tous ensemble ») ou différents pour chaque niveau.</p>
   <figure><img src="captures/journal.webp" width="1366" height="900" alt="Cahier journal : créneaux, niveaux et ateliers" loading="lazy"><figcaption>Le cahier du mardi 8 décembre, avec les ateliers de chaque niveau et leur encadrement.</figcaption></figure>
   <h3>Créer un cahier</h3>
@@ -258,14 +283,14 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
   <h3>Exporter, dupliquer, importer</h3>
   <ol class="steps">
     <li><span class="k">Imprimer</span> (ou enregistrer en PDF) et <span class="k">Exporter en Word</span>, dans le style « Pastilles » : couleurs des niveaux, récréations et pause méridienne hachurées.</li>
-    <li><span class="k">Dupliquer</span> vers une autre date, <span class="k">En faire la journée type</span>, ou modifier la <b>Journée type</b> elle-même (en tête de liste).</li>
+    <li><span class="k">Dupliquer</span> vers une autre date, <span class="k">En faire la journée type</span> (celle de ce jour de la semaine s’il en a une), ou modifier la <b>Journée type</b> elle-même (en tête de liste, avec les journées propres à certains jours : voir l’<a href="#edt">emploi du temps</a>).</li>
     <li><span class="k">Importer un PDF ou un Word</span> pour garder un cahier fait ailleurs.</li>
   </ol>
   <figure><img src="captures/journal-export.webp" width="1366" height="666" alt="Export du cahier journal" loading="lazy"><figcaption>L’export du cahier journal.</figcaption></figure>
 </section>
 
 <section id="planification">
-  <h2><span class="n">11</span>Planification de la semaine</h2>
+  <h2><span class="n">12</span>Planification de la semaine</h2>
   <p class="intro">Placez vos ateliers jour par jour et par tranche horaire, pour chaque niveau, puis envoyez tout dans les cahiers journaux.</p>
   <figure><img src="captures/planification.webp" width="1366" height="900" alt="Planification de la semaine : grille jours et tranches horaires" loading="lazy"><figcaption>La semaine du 7 décembre : une étiquette par atelier, avec le niveau et l’encadrement.</figcaption></figure>
   <ol class="steps">
@@ -282,7 +307,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="materiel">
-  <h2><span class="n">12</span>Matériel</h2>
+  <h2><span class="n">13</span>Matériel</h2>
   <p class="intro">Le matériel de la semaine, tiré des fiches des ateliers planifiés, à cocher au fur et à mesure.</p>
   <div class="duo">
     <figure><img src="captures/materiel-atelier.webp" width="1366" height="900" alt="Matériel par atelier" loading="lazy"><figcaption>Vue <b>par atelier</b> : le matériel regroupé par fiche, avec les niveaux et les jours.</figcaption></figure>
@@ -297,7 +322,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="rotations">
-  <h2><span class="n">13</span>Rotations</h2>
+  <h2><span class="n">14</span>Rotations</h2>
   <p class="intro">Un tableau groupes × jours pour les ateliers tournants des trois niveaux.</p>
   <figure><img src="captures/rotations.webp" width="1366" height="900" alt="Rotation d’ateliers : groupes et jours" loading="lazy"></figure>
   <ol class="steps">
@@ -308,7 +333,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="documentation">
-  <h2><span class="n">14</span>Documentation</h2>
+  <h2><span class="n">15</span>Documentation</h2>
   <p class="intro">Vos documents de référence rangés en dossiers : programmes, projets, documents de l’école, liens.</p>
   <figure><img src="captures/documentation.webp" width="1366" height="900" alt="Documentation rangée en dossiers" loading="lazy"></figure>
   <ol class="steps">
@@ -319,7 +344,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="etiquettes">
-  <h2><span class="n">15</span>Élèves et étiquettes</h2>
+  <h2><span class="n">16</span>Élèves et étiquettes</h2>
   <p class="intro">La liste des élèves (avec leur date de naissance) et la fabrication d’étiquettes prénoms à imprimer.</p>
   <h3>Les élèves</h3>
   <figure><img src="captures/etiquettes-eleves.webp" width="1366" height="900" alt="Liste des élèves par niveau" loading="lazy"></figure>
@@ -344,7 +369,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="plan">
-  <h2><span class="n">16</span>Plan de classe</h2>
+  <h2><span class="n">17</span>Plan de classe</h2>
   <p class="intro">Dessinez la classe à l’échelle (en mètres) et placez les élèves, à la souris ou au doigt sur l’iPad.</p>
   <figure><img src="captures/plan.webp" width="1366" height="900" alt="Plan de classe avec tables, coins et élèves" loading="lazy"></figure>
   <ol class="steps">
@@ -359,7 +384,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="sauvegarde">
-  <h2><span class="n">17</span>OneDrive et sauvegardes</h2>
+  <h2><span class="n">18</span>OneDrive et sauvegardes</h2>
   <p class="intro">Pour retrouver le même travail sur l’ordinateur et sur l’iPad, et ne jamais rien perdre.</p>
   <figure><img src="captures/onedrive.webp" width="1366" height="900" alt="Connexion à OneDrive" loading="lazy"></figure>
   <h3>OneDrive en direct (recommandé)</h3>
@@ -380,7 +405,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="reglages">
-  <h2><span class="n">18</span>Réglages et affichage</h2>
+  <h2><span class="n">19</span>Réglages et affichage</h2>
   <ol class="steps">
     <li><b>Classe</b> : nom, école, enseignante ; niveaux actifs et couleurs ; jours de classe ; listes (domaines, périodes, types d’ateliers) ; liens utiles de l’accueil.</li>
     <li><b>Années scolaires</b> : dates, périodes et <a href="#calendrier">calendrier scolaire</a>.</li>
@@ -391,7 +416,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="questions">
-  <h2><span class="n">19</span>Questions fréquentes</h2>
+  <h2><span class="n">20</span>Questions fréquentes</h2>
   <h3>Les données de mes élèves sont-elles sur Internet ?</h3>
   <p>Seulement dans votre propre OneDrive, si vous l’avez connecté. Le site ne contient que l’application.</p>
   <h3>Un jour férié ou une journée pédagogique n’apparaît pas</h3>

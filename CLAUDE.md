@@ -61,6 +61,11 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
   officiel de l'année suivante (arrêté publié au Journal officiel).
 - Vues récentes : `routes.journee` (mode journée, créneau en cours), `routes.periode` (vue période et trous),
   `routes.materiel` (matériel de la semaine).
+- Emploi du temps (`routes.edt`) : la journée type commune est le journal `estModele` sans `jourSemaine`
+  (`modele()`) ; une journée propre à un jour est un journal `estModele` avec `jourSemaine` (1 à 6, id
+  `modele-<n>`, `dayModel(wd)`). `modeleFor(date)` choisit le bon modèle pour créer un cahier. Domaine d'un
+  créneau : `c.domaine` (commun) ou `cells[niveau].domaine`, sinon deviné (`edtGuess`) ; volumes et repères
+  (activité physique quotidienne, récréations de 15 à 30 min par demi-journée) dans `edtVolumes()`.
 - Impression : `printHTML()` remplit `#print-root` puis le vide après impression.
 
 ## Pièges connus

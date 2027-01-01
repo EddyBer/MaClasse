@@ -110,6 +110,15 @@ async def main():
             await pg.click('[data-act=jn-quit]'); await pg.wait_for_timeout(400)
             # Période
             await va('#periode', 1000); await shot(pg, 'periode')
+            # Emploi du temps : le vendredi a sa propre journée (bibliothèque), domaine précisé
+            await va('#edt', 1000); await pg.click('[data-act=edt-perso][data-wd="5"]'); await pg.wait_for_timeout(900)
+            row = pg.locator('#jr-editor tr').filter(has=pg.locator('textarea[data-f=moment]')).nth(5)
+            await row.locator('textarea[data-f=moment]').fill('Bibliothèque'); await row.locator('textarea').nth(1).fill('Emprunt de livres à la BCD'); await pg.wait_for_timeout(900)
+            await shot(pg, 'edt-journee-jour')
+            await va('#edt', 1000); await pg.locator('.edt-col[data-wd="5"] .edt-b:has-text("Bibliothèque")').click(); await pg.wait_for_timeout(500)
+            await pg.select_option('#dlg select[data-edt=commun]', 'langage'); await shot(pg, 'edt-domaine', '#dlg')
+            await pg.click('[data-act=edt-save]'); await pg.wait_for_timeout(800)
+            await pg.mouse.move(5, 5); await pg.evaluate('window.scrollTo(0,0)'); await pg.wait_for_timeout(200); await shot(pg, 'edt', full=True)
             # Ateliers
             await va('#ateliers'); await shot(pg, 'ateliers')
             await shot(pg, 'ateliers-filtres', '.filters')
