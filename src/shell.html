@@ -819,6 +819,22 @@ body.journee-on .sheet{margin:0;border-radius:0;border:0;padding:18px clamp(14px
 #print-root .pv-pr .pv{font-size:10px}
 #print-root .pv-pr .pv-wrap{overflow:visible}
 /* ---------- Corbeille, sélection de fiches, cahier pour remplaçant ---------- */
+.ps-sec{max-width:980px;margin:0 0 30px}
+.ps-sec h2{margin:0 0 12px}
+.ps-sec>.field{margin:14px 0}
+.ps-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-bottom:10px}
+.ps-txt{flex:1;min-width:min(100%,280px)}
+.ps-vac{list-style:none;padding:0;margin:8px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:6px 18px;font-size:14px}
+.ps-grp{margin:0 0 20px}
+.ps-grp h3{font-size:16px;margin:0 0 8px}
+.ps-els{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:6px 20px;margin-bottom:12px}
+.ps-el{display:flex;align-items:center;gap:10px;padding:4px 0;border-bottom:1px solid var(--line)}
+.ps-el>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ps-note{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;max-width:980px;background:#E1F0E5;color:#2C5A3A;border-radius:12px;padding:12px 16px;margin:0 0 20px}
+.ps-note p,.ps-info p{margin:0}
+.ps-info{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.ps-old{border-bottom:1px solid var(--line);padding:4px 0}
+.ps-old summary{cursor:pointer;padding:8px 0;font-weight:600}
 .corb{list-style:none;padding:0;margin:0;max-width:900px}
 .corb li{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:12px 4px;border-bottom:1px solid var(--line)}
 .corb strong,.corb small{display:block}

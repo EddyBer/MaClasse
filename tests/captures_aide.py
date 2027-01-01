@@ -162,6 +162,7 @@ async def main():
             await pg.mouse.move(5, 5); await shot(pg, 'ateliers-plusieurs')
             await pg.click('[data-act=lot-modif]'); await pg.wait_for_timeout(300); await pg.locator('.lot-g[data-k=sousDomaines] .toggle').first.click(); await pg.locator('.lot-g[data-k=periodes] .toggle').nth(1).click()
             await shot(pg, 'ateliers-modifier', '#dlg'); await pg.keyboard.press('Escape'); await pg.click('[data-act=lot-fin]')
+            await va('#annee', 900); await pg.fill('#ps-txt', 'Tom 12/03/2024\nJade 05/07/2024'); await pg.click('[data-act=ps-nv-add]'); await pg.wait_for_timeout(300); await shot(pg, 'nouvelle-annee', '#main' if await pg.locator('#main').count() else 'main')
             await pg.evaluate(IDB, ['corbeille', """return [{id:'k1',type:'Atelier',titre:'Loto des couleurs',objets:[],refs:[],fichiers:[],supprimeLe:Date.now()-2*864e5,updatedAt:1},{id:'k2',type:'Séquence',titre:'Les saisons',objets:[],refs:[],fichiers:[],supprimeLe:Date.now()-9*864e5,updatedAt:1}]"""])
             await pg.goto('about:blank'); await va('#corbeille', 1200); await shot(pg, 'corbeille', clip={'x': 0, 'y': 0, 'width': 1366, 'height': 420})
             await pg.click('[data-act=co-vider]'); await pg.wait_for_timeout(500)

@@ -6,7 +6,7 @@ import concurrent.futures, os, pathlib, queue, subprocess, sys, time
 HERE = pathlib.Path(__file__).resolve().parent
 tests = sorted(HERE.glob('t_*.py')) if len(sys.argv) < 2 else [HERE / a for a in sys.argv[1:]]
 # les plus longs d'abord, pour que tout finisse à peu près en même temps (les autres suivent, dans l'ordre)
-LONGS = ['t_corbeille.py', 't_onedrive_direct.py', 't_sauvegarde_auto.py', 't_emploi_du_temps.py', 't_calendrier.py', 't_sous_domaines.py', 't_fenetres.py', 't_plan.py']
+LONGS = ['t_corbeille.py', 't_nouvelle_annee.py', 't_onedrive_direct.py', 't_sauvegarde_auto.py', 't_emploi_du_temps.py', 't_calendrier.py', 't_sous_domaines.py', 't_fenetres.py', 't_plan.py']
 tests.sort(key=lambda t: (LONGS.index(t.name) if t.name in LONGS else len(LONGS), t.name))
 N = max(1, min(int(os.environ.get('PARALLELE') or 4), len(tests)))
 ports = queue.Queue()

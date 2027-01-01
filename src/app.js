@@ -509,7 +509,7 @@ function route() {
   const [name, id] = currentRoute();
   const fn = routes[name] || routes.accueil;
   const key = routes[name] ? name : 'accueil';
-  const tabKey = key === 'onedrive' ? 'reglages' : key;
+  const tabKey = key === 'onedrive' || key === 'annee' ? 'reglages' : key;
   $$('.tab').forEach((t) => { const on = t.dataset.route === tabKey; t.classList.toggle('active', on); if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
   main.onclick = main.oninput = main.onchange = null;
   if (route.cleanup) { const c = route.cleanup; route.cleanup = null; try { c(); } catch (e) { console.warn(e); } }
@@ -712,7 +712,7 @@ routes.accueil = function viewAccueil() {
       <p class="next-line">${jn ? `Le cahier journal du ${esc(fmtDay(next).toLowerCase())} est prêt. <a href="#journaux/${jn.id}">L’ouvrir</a>` : `<button class="add-link" data-act="home-create" data-date="${next}">Préparer aussi le ${esc(fmtDay(next).toLowerCase())}</button>`}</p>
     </section>
     <aside class="side">
-      ${birthdaysPanelHTML()}
+      ${psAccueilHTML()}${birthdaysPanelHTML()}
       <section class="panel">
         <h2>Ateliers</h2>
         <div class="count-row">${lv.map((l) => `<a class="count" href="#ateliers" data-act="home-filter" data-code="${l.code}" title="Voir les ateliers ${esc(l.nom)}">${gm(l.code)}<b>${S.ateliers.filter((a) => (a.niveaux || []).includes(l.code)).length}</b></a>`).join('')}</div>
@@ -2236,7 +2236,7 @@ async function init() {
   applyBrand();
   applyTheme();
   updateDiskBadge();
-  route();
+  route(); psVerifier();
   showVersion(); setTimeout(checkUpdate, 5000);
   if (gRes) graphAfterRedirect(gRes);
   else if (Disk.state === 'granted') setTimeout(() => dataSync(), 800);
@@ -2683,7 +2683,8 @@ function elevesPanelHTML() {
         <label class="el-nais">${CAKE}<span>Né(e) le</span><input type="date" data-el="naissance" value="${esc(isISO(e.naissance) ? e.naissance : '')}" aria-label="Date de naissance de ${esc(e.prenom)}" max="${todayISO()}">${isISO(e.naissance) ? `<small>${ageText(e.naissance)}</small>` : ''}</label>
       </div>`).join('')}</div>`;
   }).join('')}
-  ${list.length ? '<p class="muted small" style="margin-top:12px">Les photos restent sur cet ordinateur. Elles sont recadrées en carré automatiquement.</p>' : ''}`;
+  ${list.length ? '<p class="muted small" style="margin-top:12px">Les photos restent sur cet ordinateur. Elles sont recadrées en carré automatiquement.</p>' : ''}
+  ${list.length || (S.settings.classes || []).length ? '<p style="margin-top:10px"><a class="add-link" href="#annee">Nouvelle année scolaire : passage des élèves et anciennes classes</a></p>' : ''}`;
 }
 function renderEtqPanel() {
   const p = $('#lb-panel'); if (!p) return;
@@ -2837,7 +2838,7 @@ function anneesSectionHTML() {
           <button class="icon-btn" data-act="an-del" title="Supprimer cette année" aria-label="Supprimer l’année ${esc(a.nom)}">${I.trash}</button></td></tr>${periodesRowHTML(a)}${calendrierRowHTML(a)}`).join('')}</tbody>
     </table>
     <p class="muted small" style="margin-top:8px">Les périodes servent à ranger les séquences, cahiers journaux, planifications et rotations. Les dates proposées suivent le calendrier scolaire de l’année (zone et vacances, à régler dans « Calendrier scolaire ») : chaque période commence au retour des vacances. Si le calendrier n’est pas connu, elles sont approximatives : ajustez-les. Les noms des périodes se changent dans « Listes », plus bas.</p>
-    <p style="margin-top:10px"><button class="btn small" data-act="an-add">${I.plus} Ajouter une année scolaire</button></p>
+    <p style="margin-top:10px"><a class="btn small primary" href="#annee">Préparer la nouvelle année (élèves, plan, vacances)</a> <button class="btn small" data-act="an-add">${I.plus} Ajouter une année scolaire</button></p>
     <label class="check" style="margin-top:12px"><input type="checkbox" data-s="alsaceMoselle" ${S.settings.alsaceMoselle ? 'checked' : ''}> École en Alsace-Moselle (Vendredi saint et 26 décembre fériés)</label>`;
 }
 /* Réglages : calendrier de chaque année (zone, vacances, jours sans classe en plus) */
@@ -4125,7 +4126,7 @@ async function dataSync({ mode = 'fusion', verbose = false } = {}) {
     await diskSync();
     pushed = await dataPush(idx, authoritative);
     await lisiblesSync();
-    Disk.meta.dataSync = Date.now(); Disk.meta.erreur = '';
+    Sync.ok = true; Disk.meta.dataSync = Date.now(); Disk.meta.erreur = '';
     await Disk.saveMeta();
     setTimeout(() => autoBackup(), 4000);
     if (pulled) {
@@ -4135,6 +4136,7 @@ async function dataSync({ mode = 'fusion', verbose = false } = {}) {
     } else if (verbose) toast(`Données enregistrées dans « ${Disk.meta.nom} ».`);
   } catch (e) {
     console.error(e);
+    Sync.ok = false;
     Disk.meta.erreur = e.name === 'NotAllowedError' ? 'Autorisation retirée' : (e.message || e.name);
     if (e.name === 'NotAllowedError') Disk.state = 'prompt';
     await Disk.saveMeta();
@@ -4144,7 +4146,7 @@ async function dataSync({ mode = 'fusion', verbose = false } = {}) {
     if (currentRoute()[0] === 'reglages') refreshDiskSection();
     if (Sync.again) { Sync.again = false; dataSyncSoon(500); }
   }
-  diskSyncSoon(300);
+  diskSyncSoon(300); setTimeout(psVerifier, 0);
   return { pulled, pushed };
 }
 /* Retour sur l'onglet : récupérer ce qu'un autre ordinateur a pu changer */
@@ -5951,7 +5953,7 @@ function plNorm(p) {
   p.elements = p.elements || []; p.eleves = p.eleves || [];
   p.w = +p.w || 900; p.h = +p.h || 700; p.taille = +p.taille || 22;
   if (p.grille === undefined) p.grille = true; if (p.aimant === undefined) p.aimant = true;
-  p.eleves = p.eleves.filter((s) => S.eleves.some((e) => e.id === s.id));
+  if (!p.classe) p.eleves = p.eleves.filter((s) => S.eleves.some((e) => e.id === s.id));
   return p;
 }
 /* Géométrie : point dans le repère d'une forme (tournée autour de son centre) */
@@ -5994,7 +5996,7 @@ function plLabelSVG(el) {
   return `<text pointer-events="none" x="${c.x}" y="${cat.f === 'zone' && !side ? y : c.y + fs * 0.35}" font-size="${fs.toFixed(1)}" text-anchor="middle" fill="${col}" font-weight="${cat.f === 'zone' || cat.f === 'texte' ? 700 : 600}" transform="rotate(${r} ${c.x} ${c.y})">${esc(t)}</text>`;
 }
 function plStudentSVG(p, s, sel) {
-  const e = S.eleves.find((x) => x.id === s.id); if (!e) return '';
+  const e = plEleves(p).find((x) => x.id === s.id); if (!e) return '';
   const lv = levelOf(e.niveau); const col = lv ? lv.couleur : '#E2DBCF';
   const fs = p.taille; const t = e.prenom; const w = Math.max(fs * 1.6, t.length * fs * 0.56 + fs * 0.9); const h = fs * 1.55;
   return `<g data-st="${esc(s.id)}" transform="translate(${s.x} ${s.y})" class="pl-st${sel ? ' sel' : ''}"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${h / 2}" fill="${col}" stroke="${sel ? '#2E3650' : mixHex(col, '#37405A', 0.4)}" stroke-width="${sel ? 3.5 : 1.8}"/><text y="${fs * 0.36}" font-size="${fs}" text-anchor="middle" font-weight="700" fill="#2E3650">${esc(t)}</text></g>`;
@@ -6024,7 +6026,7 @@ function plSVG(p, { sel = null, print = false } = {}) {
 /* Vue */
 function plCurrent() {
   const list = S.plans || []; let p = list.find((x) => x.id === S.ui.planId);
-  if (!p) { const an = anneeCourante(); p = list.filter((x) => !an || x.anneeId === an.id).sort((a, b) => b.updatedAt - a.updatedAt)[0] || list[0]; }
+  if (!p) { const an = anneeCourante(); const act = list.filter((x) => !x.classe); p = act.filter((x) => !an || x.anneeId === an.id).sort((a, b) => b.updatedAt - a.updatedAt)[0] || act[0] || list[0]; }
   if (p) S.ui.planId = p.id; return p ? plNorm(p) : null;
 }
 routes.plan = function viewPlan(id) {
@@ -6046,7 +6048,7 @@ routes.plan = function viewPlan(id) {
   <header class="page-head">
     <div><h1>Plan de classe</h1><p class="muted small">${an ? esc(an.nom) + ' · ' : ''}${esc(String(p.w / 100).replace('.', ','))} m × ${esc(String(p.h / 100).replace('.', ','))} m</p></div>
     <div class="actions">
-      ${S.plans.length > 1 ? `<select data-pl="choix" aria-label="Plan affiché">${others.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? 'selected' : ''}>${esc(x.nom)}</option>`).join('')}</select>` : ''}
+      ${S.plans.length > 1 ? `<select data-pl="choix" aria-label="Plan affiché">${others.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? 'selected' : ''}>${esc(x.nom)}${x.classe ? esc(` (archivé${psArchive(x.classe) ? ', ' + psArchive(x.classe).nom : ''})`) : ''}</option>`).join('')}</select>` : ''}
       <button class="btn" data-act="pl-new">${I.plus} Nouveau plan</button>
       <button class="btn" data-act="pl-dup">${I.copy} Dupliquer</button>
       <button class="btn quiet danger" data-act="pl-del" aria-label="Supprimer le plan" title="Supprimer le plan">${I.trash}</button>
@@ -6092,7 +6094,7 @@ function plProps(p) {
       <div class="field"><span>Rotation : ${Math.round(el.rot || 0)}°</span><div class="pl-rot"><button class="btn small" data-act="pl-r" data-d="-90">↺ 90°</button><button class="btn small" data-act="pl-r" data-d="-15">↺ 15°</button><button class="btn small" data-act="pl-r" data-d="15">↻ 15°</button><button class="btn small" data-act="pl-r" data-d="90">↻ 90°</button></div></div>
       <div class="actions wrap"><button class="btn small" data-act="pl-front">Devant</button><button class="btn small" data-act="pl-back">Derrière</button><button class="btn small" data-act="pl-dupel">${I.copy} Dupliquer</button><button class="btn small quiet danger" data-act="pl-delel">${I.trash} Supprimer</button></div></div>`;
   } else if (sst) {
-    const e = S.eleves.find((x) => x.id === sst.id) || {}; const lv = levelOf(e.niveau); const par = p.elements.find((x) => x.id === sst.parent);
+    const e = plEleves(p).find((x) => x.id === sst.id) || {}; const lv = levelOf(e.niveau); const par = p.elements.find((x) => x.id === sst.parent);
     box.innerHTML = `<div class="pl-card"><div class="pl-card-h"><h2>${esc(e.prenom || '')}</h2><button class="icon-btn" data-act="pl-unsel" aria-label="Fermer">${I.x}</button></div>
       <p class="muted">${lv ? esc(lv.nom) : ''}${par ? ` · à ${par.label ? '« ' + esc(par.label) + ' »' : 'une ' + esc(plCat(par.k).n.toLowerCase())}` : ''}</p>
       <div class="actions"><button class="btn small quiet danger" data-act="pl-unplace">Retirer du plan</button></div></div>`;
@@ -6107,6 +6109,7 @@ function plProps(p) {
 }
 function plKids(p) {
   const box = $('#pl-kids'); if (!box) return;
+  if (p.classe) { box.innerHTML = '<div class="pl-card"><h2>Plan archivé</h2><p class="muted">C’est le plan d’une ancienne classe. Dupliquez-le pour réutiliser la pièce et les meubles avec vos élèves actuels.</p></div>'; return; }
   if (!S.eleves.length) { box.innerHTML = '<div class="pl-card"><h2>Élèves</h2><p class="muted">Ajoutez d’abord vos élèves dans <a href="#etiquettes">Élèves et étiquettes</a>.</p></div>'; return; }
   const placed = new Set(p.eleves.map((s) => s.id)); const left = S.eleves.filter((e) => !placed.has(e.id)).length;
   const lv = activeLevels();
@@ -6125,6 +6128,7 @@ function plSnap(p) {
 function plSave(p) { saveSoon('plans', p); }
 async function plCreate(copyOf) {
   const p = copyOf ? { ...JSON.parse(JSON.stringify(copyOf)), id: uid(), nom: copyOf.nom + ' (copie)', createdAt: Date.now(), updatedAt: Date.now() } : newPlan(S.plans.length ? 'Nouveau plan' : 'Ma classe');
+  delete p.classe; if (copyOf && copyOf.classe) { const an = anneeCourante(); p.anneeId = an ? an.id : ''; p.eleves = p.eleves.filter((s) => S.eleves.some((e) => e.id === s.id)); }
   if (copyOf) { const map = new Map(); p.elements.forEach((e) => { const n = uid(); map.set(e.id, n); e.id = n; }); p.eleves.forEach((s) => { s.parent = map.get(s.parent) || null; }); }
   S.plans.push(p); await DB.put('plans', p); S.ui.planId = p.id; S.ui.plSel = null;
   if (location.hash === '#plan/' + p.id) routes.plan(p.id); else location.hash = '#plan/' + encodeURIComponent(p.id);
@@ -6171,7 +6175,7 @@ function plAuto(p) {
 }
 function plPrintHTML(p) {
   const an = (S.settings.annees || []).find((a) => a.id === p.anneeId);
-  const lv = activeLevels().filter((l) => p.eleves.some((s) => (S.eleves.find((e) => e.id === s.id) || {}).niveau === l.code));
+  const lv = activeLevels().filter((l) => p.eleves.some((s) => (plEleves(p).find((e) => e.id === s.id) || {}).niveau === l.code));
   return `<div class="pr jx">${prHead('Plan de classe', [p.nom, an && an.nom].filter(Boolean).join(' · '))}
     <div class="pl-print">${plSVG(p, { print: true })}</div>
     ${lv.length ? `<p class="pa-leg">${lv.map((l) => `<span class="pa-pill" style="background:${esc(l.couleur)}">${esc(l.code)}</span> ${esc(l.nom)}`).join(' &nbsp; ')}</p>` : ''}</div>`;
@@ -7215,6 +7219,177 @@ routes.edt = function viewEdt() {
 };
 
 /* =====================================================================
+   Nouvelle année scolaire : change SEULEMENT les élèves, le plan de classe et le calendrier (année + vacances).
+   - préparation : S.settings.passage (faite à l'avance, appliquée à la rentrée) ;
+   - anciennes classes : S.settings.classes = [{ id, anneeId, nom, le, eleves }] ; un plan archivé porte p.classe = id ;
+   - retour en arrière : entrée « passage » de la corbeille, pendant 30 jours.
+   Les identifiants dérivent de celui de la préparation : deux appareils qui l'appliquent obtiennent la même chose.
+   ===================================================================== */
+const PS_PART = 'part';
+const psArchive = (id) => (S.settings.classes || []).find((x) => x.id === id) || null;
+/* élèves d'un plan : ceux de sa classe archivée, sinon la classe actuelle */
+const plEleves = (p) => (p.classe ? (psArchive(p.classe) || { eleves: [] }).eleves : S.eleves);
+const psFait = () => S.corbeille.filter((e) => e.passage).sort((a, b) => b.supprimeLe - a.supprimeLe)[0] || null;
+function psSuivant(code) { const l = activeLevels().map((x) => x.code); const i = l.indexOf(code); return i < 0 ? code : l[i + 1] || PS_PART; }
+const psDest = (P, e) => P.choix[e.id] || psSuivant(e.niveau);
+const psDu = () => { const P = S.settings.passage; return P && todayISO() >= P.debut ? P : null; };
+function psAnneeDefauts(y) {
+  const a = S.settings.annees.find((x) => anneeDebutY(x) === y); if (a) return { debut: a.debut, fin: a.fin, zone: zoneOf(a) };
+  const av = S.settings.annees.find((x) => anneeDebutY(x) === y - 1);
+  return { debut: `${y}-09-01`, fin: `${y + 1}-07-04`, zone: zoneOf(av || anneeCourante()) };
+}
+function psBrouillon() {
+  if (S.ui.ps) return S.ui.ps;
+  if (S.settings.passage) return (S.ui.ps = clone(S.settings.passage));
+  const t = todayISO(); const com = anneesTriees().filter((a) => a.debut <= t).slice(-1)[0]; const y = com ? anneeDebutY(com) : +anneeScolaire().slice(0, 4);
+  /* rentrée récente et classe précédente pas encore archivée : c'est l'année qui vient de commencer qu'on prépare */
+  const recent = com && t < addDays(com.debut, 60) && S.settings.annees.some((a) => anneeDebutY(a) === y - 1) && !(S.settings.classes || []).some((c) => c.y === y - 1);
+  const yn = recent ? y : y + 1;
+  return (S.ui.ps = { id: uid(), y: yn, ...psAnneeDefauts(yn), quand: 'rentree', choix: {}, nouveaux: [], effacer: true, places: true });
+}
+/* l'année et ses vacances : créées si besoin, sinon mises à jour */
+function psAnnee(P) {
+  let a = S.settings.annees.find((x) => anneeDebutY(x) === P.y);
+  if (!a) { a = { id: 'an-' + P.id, nom: `${P.y}-${P.y + 1}`, debut: P.debut, fin: P.fin }; S.settings.annees.push(a); }
+  a.debut = P.debut; a.fin = P.fin; if (zoneOf(a) !== P.zone) a.zone = P.zone;
+  return a;
+}
+async function psAppliquer(P) {
+  await flushSaves(); await autoBackup({ force: true });
+  const cid = 'pass-' + P.id;
+  if (psArchive(P.id)) { S.settings.passage = null; await saveSettings(true); return; } /* déjà fait sur l'autre appareil */
+  /* si l'opération avait été interrompue, on repart de la liste d'origine, jamais d'une liste à moitié changée */
+  let ent = S.corbeille.find((x) => x.id === cid); const avant = clone(ent ? ent.passage.eleves : S.eleves);
+  const an = psAnnee(P); const old = S.settings.annees.find((x) => anneeDebutY(x) === P.y - 1); const nom = old ? old.nom : `${P.y - 1}-${P.y}`;
+  const plans = S.plans.filter((p) => !p.classe && p.anneeId !== an.id && !String(p.id).startsWith('pl-' + P.id));
+  if (!ent) {
+    ent = { id: cid, type: 'Changement d’année', titre: `Classe ${nom}, avant le passage en ${an.nom}`, objets: [], refs: [], fichiers: [], supprimeLe: Date.now(), updatedAt: Date.now(), passage: { id: P.id, nom: an.nom, eleves: avant, plans: plans.map((p) => p.id) } };
+    await DB.put('corbeille', ent); S.corbeille.push(ent);
+  }
+  const reste = avant.filter((e) => psDest(P, e) !== PS_PART).map((e) => ({ ...e, niveau: psDest(P, e) })); const ids = new Set(reste.map((e) => e.id));
+  const archive = { id: P.id, y: P.y - 1, anneeId: old ? old.id : '', nom, le: Date.now(), eleves: avant.map((e) => {
+    const o = { id: e.id, prenom: e.prenom, nom: e.nom || '', niveau: e.niveau }; if (ids.has(e.id)) return o;
+    o.parti = true; if (!P.effacer) { if (e.naissance) o.naissance = e.naissance; if (e.photo) o.photo = e.photo; } return o;
+  }) };
+  for (const p of plans) {
+    const nid = `pl-${P.id}-${p.id}`;
+    if (!S.plans.some((x) => x.id === nid)) {
+      const n = { ...clone(p), id: nid, anneeId: an.id, createdAt: Date.now(), updatedAt: Date.now() };
+      n.eleves = P.places ? (n.eleves || []).filter((s) => ids.has(s.id)) : []; S.plans.push(n); await saveNow('plans', n);
+    }
+    p.classe = P.id; await saveNow('plans', p);
+  }
+  S.eleves = [...reste, ...P.nouveaux.filter((e) => !ids.has(e.id)).map((e) => clone(e))]; S.elevesModifie = Date.now(); clearTimeout(saveEleves.t);
+  await DB.put('meta', { key: 'eleves', list: S.eleves, modifie: S.elevesModifie });
+  S.settings.classes = [...(S.settings.classes || []), archive]; S.settings.passage = null; await saveSettings(true);
+  S.ui.ps = null; S.ui.planId = null; S.ui.plSel = null; applyBrand(); majCorbeille();
+}
+/* retour en arrière : chaque élève retrouve son niveau ; les nouveaux et les plans créés vont dans la corbeille */
+async function psAnnuler(e) {
+  await flushSaves(); const A = e.passage; const act = new Map(S.eleves.map((x) => [x.id, x])); const ids = new Set(A.eleves.map((x) => x.id));
+  const neufs = S.eleves.filter((x) => !ids.has(x.id));
+  if (neufs.length) await corbeilleMettre({ type: 'Élèves', titre: `Élèves ajoutés en ${A.nom}`, objets: neufs.map((o) => ({ st: 'eleves', o })) });
+  const pn = S.plans.filter((p) => String(p.id).startsWith(`pl-${A.id}-`));
+  if (pn.length) await corbeilleMettre({ type: 'Plan de classe', titre: `Plan de classe ${A.nom}`, objets: pn.map((o) => ({ st: 'plans', o })) });
+  for (const p of pn) { S.plans = S.plans.filter((x) => x !== p); await DB.del('plans', p.id); }
+  for (const p of S.plans) if (p.classe === A.id) { delete p.classe; await saveNow('plans', p); }
+  S.eleves = A.eleves.map((o) => { const c = act.get(o.id); return c ? { ...c, niveau: o.niveau } : clone(o); }); S.elevesModifie = Date.now(); clearTimeout(saveEleves.t);
+  await DB.put('meta', { key: 'eleves', list: S.eleves, modifie: S.elevesModifie });
+  S.settings.classes = (S.settings.classes || []).filter((x) => x.id !== A.id); S.settings.passage = null; await saveSettings(true);
+  S.corbeille = S.corbeille.filter((x) => x !== e); await DB.del('corbeille', e.id);
+  S.ui.ps = null; S.ui.planId = null; S.ui.plSel = null; applyBrand(); majCorbeille();
+}
+/* le jour de la rentrée. Relié à un dossier : seulement après un échange réussi, pour connaître l'état des autres appareils */
+let psBusy = false;
+async function psVerifier() {
+  const P = psDu(); if (!P || psBusy || dlg.open || dlg2.open || S.ui.plBusy || (Disk.meta.handle && !Sync.ok)) return;
+  psBusy = true;
+  try {
+    await psAppliquer(clone(P)); toast(`Bonne rentrée ! La classe ${P.y}-${P.y + 1} est en place : élèves, plan de classe et vacances.`, true);
+    if (['accueil', 'etiquettes', 'plan', 'annee', 'remplacant', 'corbeille'].includes(currentRoute()[0] || 'accueil')) route();
+  } catch (e) { console.error(e); } finally { psBusy = false; }
+}
+setInterval(() => { if (S.settings && psDu()) { if (Disk.meta.handle) dataSyncSoon(); else psVerifier(); } }, 10 * 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.settings && !Disk.meta.handle) psVerifier(); });
+function psAccueilHTML() {
+  if (psDu()) return '<section class="panel ps-info"><p>C’est la rentrée : la nouvelle classe que vous avez préparée se mettra en place dès que OneDrive sera joignable.</p><a class="btn small" href="#annee">Voir ou faire le passage maintenant</a></section>';
+  const f = psFait(); return f && Date.now() - f.supprimeLe < 7 * 864e5 ? `<section class="panel ps-info"><p>La classe ${esc(f.passage.nom)} est en place : élèves, plan de classe et vacances.</p><a class="btn small" href="#annee">Vérifier ou annuler</a></section>` : '';
+}
+function psResumeHTML(P) {
+  const lv = activeLevels(); const par = (k) => S.eleves.filter((e) => psDest(P, e) === k); const partis = par(PS_PART); const plans = S.plans.filter((p) => !p.classe && p.anneeId !== (S.settings.annees.find((a) => anneeDebutY(a) === P.y) || {}).id);
+  const vac = vacancesOfficielles({ debut: P.debut, zone: P.zone }); const ex = S.settings.annees.find((a) => anneeDebutY(a) === P.y);
+  return `<ul>${lv.map((l) => { const n = par(l.code).length; const x = P.nouveaux.filter((e) => e.niveau === l.code).length; return `<li><b>${esc(l.nom)}</b> : ${plural(n + x, 'élève', 'élèves')}${x ? ` (dont ${plural(x, 'nouveau', 'nouveaux')})` : ''}</li>`; }).join('')}
+    <li><b>Quittent la classe</b> : ${partis.length ? `${partis.length} (${esc(partis.map((e) => e.prenom).join(', '))})` : 'personne'}</li>
+    <li><b>Plan de classe</b> : ${plans.length ? `${plural(plans.length, 'plan archivé', 'plans archivés')}, ${plans.length > 1 ? 'copiés' : 'copié'} pour la nouvelle année avec les mêmes meubles` : 'aucun plan à reprendre'}</li>
+    <li><b>Calendrier</b> : année ${P.y}-${P.y + 1}, du ${esc(fmtDM(P.debut))} au ${esc(fmtDM(P.fin))}, ${ex && Array.isArray(ex.vacances) ? 'vacances déjà saisies à la main' : vac ? `vacances officielles de la zone ${P.zone}` : 'vacances à saisir'}</li></ul>
+    <p class="muted">Ne changent pas : ateliers, séquences, cahiers journaux, emploi du temps, planifications, programmation, progressions, rotations et documents.</p>`;
+}
+routes.annee = function viewAnnee() {
+  const P = psBrouillon(); const lv = activeLevels(); const prep = S.settings.passage; const fait = psFait(); const t = todayISO(); const passe = P.debut <= t;
+  const ex = S.settings.annees.find((a) => anneeDebutY(a) === P.y); const perso = ex && Array.isArray(ex.vacances);
+  const vac = perso ? vacancesOf(ex) : vacancesOfficielles({ debut: P.debut, zone: P.zone });
+  const opts = (v, part) => [...lv.map((l) => [l.code, l.nom]), ...(part ? [[PS_PART, 'Quitte la classe']] : [])].map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  const codes = [...new Set(sortedEleves().map((e) => e.niveau))]; const classes = [...(S.settings.classes || [])].sort((a, b) => b.le - a.le); const base = anneeDebutY(anneesTriees().filter((a) => a.debut <= t).slice(-1)[0] || { debut: t });
+  main.innerHTML = `<header class="page-head"><h1>Nouvelle année scolaire</h1></header>
+  <p class="lead muted">Prépare la classe suivante. Seuls les élèves, le plan de classe et les dates de vacances changent ; tout le reste est conservé tel quel.</p>
+  ${fait ? `<div class="ps-note"><p>Le passage en ${esc(fait.passage.nom)} a été fait le ${esc(new Date(fait.supprimeLe).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))}. Vous pouvez revenir en arrière pendant ${CORB_JOURS} jours.</p><button class="btn small" data-act="ps-undo">Annuler le passage</button></div>` : ''}
+  ${prep ? `<div class="ps-note"><p>La classe ${prep.y}-${prep.y + 1} est prête. ${passe ? 'La date de rentrée est passée.' : `Elle se mettra en place toute seule le ${esc(fmtDM(prep.debut))}.`}</p><button class="btn small" data-act="ps-non">Abandonner la préparation</button></div>` : ''}
+  <section class="ps-sec"><h2>1. L’année et les vacances</h2>
+    <div class="ps-row"><label class="field"><span>Année</span><select data-ps="y">${[...new Set([base, base + 1, P.y])].sort().map((y) => `<option value="${y}" ${y === P.y ? 'selected' : ''}>${y}-${y + 1}</option>`).join('')}</select></label>
+      <label class="field"><span>Rentrée des élèves</span><input type="date" data-ps="debut" value="${esc(P.debut)}"></label><label class="field"><span>Dernier jour</span><input type="date" data-ps="fin" value="${esc(P.fin)}"></label>
+      <label class="field"><span>Zone de vacances</span><select data-ps="zone">${Object.entries(ZONES).map(([k, n]) => `<option value="${k}" ${P.zone === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
+    ${vac ? `<ul class="ps-vac">${vac.map((v) => `<li><b>${esc(v.nom)}</b> du ${esc(fmtDM(v.debut))} au ${esc(fmtDM(v.fin))}</li>`).join('')}</ul><p class="muted small">${perso ? 'Vacances saisies à la main dans les réglages.' : 'Calendrier officiel.'} Vous pourrez ajuster les dates et ajouter des jours sans classe dans Réglages, « Calendrier scolaire ».</p>`
+      : '<p class="warn">Le calendrier officiel de cette année n’est pas encore connu de l’application. Après validation, saisissez les vacances dans Réglages, « Calendrier scolaire ».</p>'}</section>
+  <section class="ps-sec"><h2>2. Les élèves</h2>
+    ${codes.length ? codes.map((c) => { const g = sortedEleves().filter((e) => e.niveau === c); return `<div class="ps-grp"><h3>${gm(c, 'sm')} ${esc((levelOf(c) || {}).nom || c)} <span class="muted">(${g.length})</span></h3><div class="ps-els">${g.map((e) => `<label class="ps-el"><span>${esc([e.prenom, e.nom].filter(Boolean).join(' '))}</span><select data-ps-el="${esc(e.id)}" aria-label="L’an prochain : ${esc(e.prenom)}">${opts(psDest(P, e), true)}</select></label>`).join('')}</div></div>`; }).join('') : '<p class="muted">Aucun élève dans la liste actuelle.</p>'}
+    <div class="ps-grp"><h3>Nouveaux élèves <span class="muted">(${P.nouveaux.length})</span></h3>
+      ${P.nouveaux.length ? `<div class="ps-els">${P.nouveaux.map((e) => `<div class="ps-el"><span>${esc([e.prenom, e.nom].filter(Boolean).join(' '))}${e.naissance ? ` <small class="muted">${esc(parseISO(e.naissance).toLocaleDateString('fr-FR'))}</small>` : ''}</span><select data-ps-nv="${esc(e.id)}" aria-label="Niveau de ${esc(e.prenom)}">${opts(e.niveau)}</select><button class="icon-btn" data-act="ps-nv-del" data-id="${esc(e.id)}" aria-label="Retirer ${esc(e.prenom)}">${I.trash}</button></div>`).join('')}</div>` : ''}
+      <div class="ps-row"><label class="field ps-txt"><span>Un élève par ligne</span><textarea id="ps-txt" rows="4" placeholder="Léa&#10;MARTIN Inès 12/03/2024&#10;Sacha MS">${esc(S.ui.psTxt || '')}</textarea></label><label class="field"><span>Niveau</span><select id="ps-lv">${opts(S.ui.psLv || (lv[0] || {}).code)}</select></label></div>
+      <button class="btn small" data-act="ps-nv-add">${I.plus} Ajouter à la liste</button> <span class="muted small">Vous pourrez aussi les ajouter plus tard, dans « Élèves et étiquettes ».</span></div>
+    <label class="check"><input type="checkbox" data-ps="effacer" ${P.effacer ? 'checked' : ''}> Pour les élèves qui partent, garder seulement le prénom, le nom, le niveau et la place sur le plan (effacer photo et date de naissance)</label></section>
+  <section class="ps-sec"><h2>3. Le plan de classe</h2><p>Le plan actuel est archivé avec l’ancienne classe. Le nouveau garde la pièce et les meubles.</p>
+    <label class="check"><input type="checkbox" data-ps="places" ${P.places ? 'checked' : ''}> Laisser à leur place les élèves qui restent (sinon, toutes les places sont vides)</label></section>
+  <section class="ps-sec"><h2>4. Résumé</h2><div id="ps-resume">${psResumeHTML(P)}</div>
+    ${passe ? '' : `<div class="field" role="radiogroup" aria-label="Quand changer de classe"><label class="radio"><input type="radio" name="ps-quand" value="rentree" ${P.quand !== 'tout' ? 'checked' : ''}> Changer de classe tout seul à la rentrée, le ${esc(fmtDM(P.debut))}</label><label class="radio"><input type="radio" name="ps-quand" value="tout" ${P.quand === 'tout' ? 'checked' : ''}> Changer de classe maintenant</label></div>`}
+    <p><button class="btn primary" data-act="ps-ok">${passe || P.quand === 'tout' ? 'Passer à la nouvelle année' : prep ? 'Enregistrer les changements' : 'Enregistrer la préparation'}</button></p></section>
+  ${classes.length ? `<section class="ps-sec"><h2>Anciennes classes</h2>${classes.map((c) => `<details class="ps-old" data-id="${esc(c.id)}"><summary>${esc(c.nom)} <span class="muted small">${plural(c.eleves.length, 'élève', 'élèves')}</span></summary>${[...new Set(c.eleves.map((e) => e.niveau))].sort((a, b) => levelRank(a) - levelRank(b)).map((k) => `<p>${gm(k, 'sm')} ${c.eleves.filter((e) => e.niveau === k).map((e) => `${esc([e.prenom, e.nom].filter(Boolean).join(' '))}${e.parti ? ' <small class="muted">(parti)</small>' : ''}`).join(', ')}</p>`).join('')}
+    <p>${S.plans.filter((p) => p.classe === c.id).map((p) => `<a class="btn small" href="#plan/${encodeURIComponent(p.id)}">Plan : ${esc(p.nom)}</a> `).join('')}<button class="btn small quiet danger" data-act="ps-old-del">Mettre cette liste à la corbeille</button></p></details>`).join('')}</section>` : ''}`;
+  const resume = () => { $('#ps-resume').innerHTML = psResumeHTML(P); };
+  const redessiner = () => { const y = window.scrollY; routes.annee(); window.scrollTo(0, y); };
+  main.oninput = (e) => { if (e.target.id === 'ps-txt') S.ui.psTxt = e.target.value; };
+  main.onchange = (e) => {
+    const x = e.target; const k = x.dataset.ps;
+    if (x.dataset.psEl) { P.choix[x.dataset.psEl] = x.value; resume(); }
+    else if (x.dataset.psNv) { P.nouveaux.find((n) => n.id === x.dataset.psNv).niveau = x.value; resume(); }
+    else if (x.id === 'ps-lv') S.ui.psLv = x.value;
+    else if (x.name === 'ps-quand') { P.quand = x.value; redessiner(); }
+    else if (k === 'effacer' || k === 'places') P[k] = x.checked;
+    else if (k === 'y') { P.y = +x.value; Object.assign(P, psAnneeDefauts(P.y)); redessiner(); }
+    else if (k === 'zone') { P.zone = x.value; redessiner(); }
+    else if (k && isISO(x.value)) { P[k] = x.value; resume(); }
+  };
+  main.onclick = async (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act;
+    const ajouter = () => { const l = parseEleves($('#ps-txt').value, $('#ps-lv').value); P.nouveaux.push(...l); S.ui.psTxt = ''; return l.length; };
+    if (act === 'ps-nv-add') { if (!ajouter()) { toast('Tapez au moins un prénom.'); return; } redessiner(); }
+    else if (act === 'ps-nv-del') { P.nouveaux = P.nouveaux.filter((n) => n.id !== b.dataset.id); redessiner(); }
+    else if (act === 'ps-non') { if (!confirm('Abandonner la préparation ? La classe actuelle ne change pas, et l’année reste dans votre calendrier.')) return; S.settings.passage = null; S.ui.ps = null; await saveSettings(true); routes.annee(); toast('Préparation abandonnée.'); }
+    else if (act === 'ps-undo') { const f = psFait(); if (!f || !confirm(`Annuler le passage en ${f.passage.nom} ? Les élèves retrouvent leur niveau et l’ancien plan revient. Les élèves ajoutés et le nouveau plan vont dans la corbeille.`)) return; b.disabled = true; await psAnnuler(f); routes.annee(); toast('Passage annulé : la classe est comme avant.'); }
+    else if (act === 'ps-old-del') {
+      const c = psArchive(b.closest('[data-id]').dataset.id); if (!c || !confirm(`Mettre la liste ${c.nom} à la corbeille ? Les prénoms n’apparaîtront plus sur l’ancien plan de classe.`)) return;
+      await corbeilleMettre({ type: 'Ancienne classe', titre: `Classe ${c.nom}`, objets: [{ st: 'classes', o: c }] }); S.settings.classes = S.settings.classes.filter((x) => x !== c); await saveSettings(true); routes.annee();
+    } else if (act === 'ps-ok') {
+      ajouter();
+      if (!isISO(P.debut) || !isISO(P.fin) || P.fin <= P.debut || anneeDebutY(P) !== P.y) { toast('Vérifiez la date de rentrée et le dernier jour de l’année.'); redessiner(); return; }
+      if (P.debut > todayISO() && P.quand !== 'tout') { psAnnee(P); S.settings.passage = clone(P); S.ui.ps = null; await saveSettings(true); applyBrand(); routes.annee(); window.scrollTo(0, 0); toast(`C’est prêt. La classe changera le ${fmtDM(P.debut)}.`); return; }
+      resume(); if (!confirm(`Passer maintenant à la classe ${P.y}-${P.y + 1} ? Vous pourrez revenir en arrière pendant ${CORB_JOURS} jours.`)) { redessiner(); return; }
+      b.disabled = true; psBusy = true; try { await psAppliquer(clone(P)); } finally { psBusy = false; }
+      routes.annee(); window.scrollTo(0, 0); toast(`La classe ${P.y}-${P.y + 1} est en place.`);
+    }
+  };
+};
+
+/* =====================================================================
    Corbeille : ce qui est supprimé y reste 30 jours, avec ses fichiers (rangés dans « Corbeille » du dossier de stockage)
    entrée = { id, type, titre, objets: [{ st, o }], refs, fichiers, supprimeLe }
    ===================================================================== */
@@ -7236,6 +7411,7 @@ async function corbeillePurger() {
 }
 /* remet un élément à sa place ; rend un message si ce n'est pas possible */
 async function corbeilleRestaurer(e) {
+  if (e.passage) { await psAnnuler(e); return ''; }
   for (const { st, o } of e.objets) {
     if (st === 'journaux' && o.estModele && o.jourSemaine && dayModel(o.jourSemaine)) return `Le ${JOURS_NOMS[o.jourSemaine]} a déjà une journée type. Supprimez-la d’abord pour retrouver celle-ci.`;
     if (st === 'plannings' && planOfWeek(o.lundi)) return 'Cette semaine a déjà une planification. Supprimez-la d’abord pour retrouver celle-ci.';
@@ -7245,6 +7421,7 @@ async function corbeilleRestaurer(e) {
   for (const { st, o: src } of e.objets) {
     const o = JSON.parse(JSON.stringify(src));
     if (st === 'eleves') { if (!S.eleves.some((x) => x.id === o.id)) { S.eleves.push(o); elv = true; } continue; }
+    if (st === 'classes') { if (!psArchive(o.id)) { S.settings.classes = [...(S.settings.classes || []), o]; reg = true; } continue; }
     if (st === 'annees') { if (!S.settings.annees.some((x) => x.id === o.id)) { S.settings.annees.push(o); reg = true; } continue; }
     if (S[st].some((x) => x.id === o.id)) continue;
     if (st === 'journaux' && !o.estModele && journalOn(o.date)) o.titre = `${o.titre || ''} (restauré)`.trim();
@@ -7274,13 +7451,13 @@ routes.corbeille = function viewCorbeille() {
   const reste = (e) => Math.max(1, Math.ceil((e.supprimeLe + CORB_JOURS * 864e5 - Date.now()) / 864e5));
   main.innerHTML = `<header class="page-head"><h1>Corbeille</h1>${list.length ? '<div class="actions"><button class="btn quiet danger" data-act="co-vider">Vider la corbeille</button></div>' : ''}</header>
   <p class="lead muted">Ce que vous supprimez reste ici ${CORB_JOURS} jours, avec ses fichiers, puis est effacé. La corbeille est la même sur tous vos appareils reliés à OneDrive.</p>
-  ${list.length ? `<ul class="corb">${list.map((e) => `<li data-id="${e.id}"><div><strong>${esc(e.titre)}</strong><small>${esc(e.type)} · supprimé le ${esc(new Date(e.supprimeLe).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))} · encore ${plural(reste(e), 'jour', 'jours')}</small></div>
+  ${list.length ? `<ul class="corb">${list.map((e) => `<li data-id="${e.id}"><div><strong>${esc(e.titre)}</strong><small>${esc(e.type)} · ${e.passage ? 'fait' : 'supprimé'} le ${esc(new Date(e.supprimeLe).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))} · encore ${plural(reste(e), 'jour', 'jours')}</small></div>
     <div class="actions"><button class="btn small" data-act="co-rest">Restaurer</button><button class="btn small quiet danger" data-act="co-del">Effacer</button></div></li>`).join('')}</ul>` : '<div class="empty"><p>La corbeille est vide.</p></div>'}`;
   main.onclick = async (ev) => {
     const b = ev.target.closest('[data-act]'); if (!b) return; const li = b.closest('[data-id]'); const e = li && S.corbeille.find((x) => x.id === li.dataset.id);
     if (b.dataset.act === 'co-vider') { if (!confirm(`Effacer définitivement ${plural(S.corbeille.length, 'élément', 'éléments')} ? Cette action ne peut pas être annulée.`)) return; for (const x of [...S.corbeille]) await corbeilleEffacer(x); toast('Corbeille vidée.'); }
     else if (b.dataset.act === 'co-del' && e) { if (!confirm(`Effacer définitivement « ${e.titre} » ?`)) return; await corbeilleEffacer(e); }
-    else if (b.dataset.act === 'co-rest' && e) { b.disabled = true; const pb = await corbeilleRestaurer(e); toast(pb || `« ${e.titre} » est restauré.`); }
+    else if (b.dataset.act === 'co-rest' && e) { if (e.passage && !confirm(`Annuler le passage en ${e.passage.nom} et retrouver l’ancienne classe ?`)) return; b.disabled = true; const pb = await corbeilleRestaurer(e); toast(pb || `« ${e.titre} » est restauré.`); }
     else return;
     if (currentRoute()[0] === 'corbeille') routes.corbeille();
   };

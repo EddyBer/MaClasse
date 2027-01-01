@@ -68,6 +68,10 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
 - Corbeille (`corbeilleMettre/Restaurer/Effacer/Purger`, 30 jours) : toute suppression d'un élément entier y passe AVANT
   `DB.del`, sans `dropFile` (le fichier reste, rangé dans « Corbeille »). `refs` garde les liens retirés. Dans l'index
   synchronisé, elle est dans `idx.corbeille` et non `idx.items` (`idxDe`, `idxTous`), pour les appareils pas encore à jour.
+- Nouvelle année (`routes.annee`, fonctions `ps…`) : change SEULEMENT élèves, plan de classe et calendrier (demande explicite).
+  Préparation dans `settings.passage`, appliquée à la rentrée par `psVerifier()` (après un échange réussi si OneDrive :
+  `Sync.ok`) ; anciennes listes dans `settings.classes` ; plan archivé = `p.classe` (ses élèves : `plEleves(p)`) ; retour en
+  arrière par l'entrée `passage` de la corbeille (`psAnnuler`). Identifiants dérivés de la préparation, identiques partout.
 - Sélection de plusieurs ateliers : `S.ui.lot`, `lotClic`, `lotDialogue`. Cahier pour remplaçant : `routes.remplacant`,
   `rpHTML(jours)`, textes dans `settings.remplacant`.
 - L'application ne s'ouvre PAS hors ligne (pas de service worker) : proposé le 1er janvier 2027, pas encore retenu.
