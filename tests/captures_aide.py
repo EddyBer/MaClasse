@@ -100,6 +100,13 @@ async def main():
               for (const a of all) if (!['a1','a2','a3','a4','a5','a6'].includes(a.id) && keep.has(a.fileName)) await new Promise(r=>{const t=db.transaction('ateliers','readwrite');t.objectStore('ateliers').delete(a.id);t.oncomplete=r});}""")
             await pg.goto('about:blank')
 
+            # sous-domaines des ateliers et de la séquence d'exemple
+            await pg.goto(URL); await pg.wait_for_timeout(800)
+            await pg.evaluate(IDB, ['ateliers', """const m={a1:['Activités artistiques',['Arts visuels']],a2:['Premiers outils mathématiques',['Découvrir les nombres','Utiliser les nombres pour résoudre des problèmes']],a3:['Langage oral et écrit',['Passer de l’oral à l’écrit : se préparer à apprendre à écrire']],a4:['Langage oral et écrit',['Acquérir le langage oral']],a5:['Langage oral et écrit',['Acquérir le langage oral','Passer de l’oral à l’écrit : se préparer à apprendre à lire']],a6:['Langage oral et écrit',['Passer de l’oral à l’écrit : se préparer à apprendre à lire']]};
+              return all.filter(a=>m[a.id]).map(a=>{[a.domaine,a.sousDomaines]=m[a.id];return a;});"""])
+            await pg.evaluate(IDB, ['sequences', "return all.filter(q=>q.id==='sq1').map(q=>{q.sousDomaines=['Arts visuels'];return q;});"])
+            await pg.goto('about:blank')
+
             async def va(h, t=900):
                 await pg.goto(URL + h); await pg.wait_for_timeout(t)
 
@@ -137,6 +144,10 @@ async def main():
             # Ateliers
             await va('#ateliers'); await shot(pg, 'ateliers')
             await shot(pg, 'ateliers-filtres', '.filters')
+            await pg.select_option('#af-domaine', 'Langage oral et écrit'); await pg.wait_for_timeout(300)
+            for z in (0, 1): await pg.locator('#af-sous .toggle').nth(z).click(); await pg.wait_for_timeout(200)
+            await pg.mouse.move(5, 5); await shot(pg, 'ateliers-sous-domaines')
+            await pg.click('#af-sous [data-act=sd-vide]'); await pg.select_option('#af-domaine', ''); await pg.wait_for_timeout(300)
             await pg.click('.tile:has-text("Pâte à modeler")'); await pg.wait_for_timeout(1500); await shot(pg, 'atelier-fiche', '#dlg')
             await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
             # Programmation et progressions
@@ -193,6 +204,7 @@ async def main():
             await pg.click('[data-act=pl-pdf]'); await pg.wait_for_timeout(1200); await apercu_impression(pg, 'plan-export')
             # Réglages
             await va('#reglages', 1000); await shot(pg, 'reglages')
+            await pg.locator('.sd-reg summary').first.click(); await pg.wait_for_timeout(300); await shot(pg, 'reglages-sous-domaines', '.set-sec:has(#sd-reglages)')
             await pg.click('.cal-det > summary'); await pg.wait_for_timeout(400)
             await shot(pg, 'reglages-calendrier', 'tr.an-cal')
             await va('#onedrive', 900); await shot(pg, 'onedrive')

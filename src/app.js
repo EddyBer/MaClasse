@@ -80,6 +80,7 @@ const DEFAULT_SETTINGS = () => ({
     'Vie affective et relationnelle (EVAR)',
     'Apprendre et vivre ensemble',
   ],
+  sousDomaines: {},
   types: ['Atelier dirigé', 'Atelier semi-dirigé', 'Atelier autonome', 'Jeu', 'Manipulation libre', 'Évaluation', 'Collectif'],
   periodes: ['P1', 'P2', 'P3', 'P4', 'P5'],
   liens: [
@@ -743,7 +744,7 @@ routes.accueil = function viewAccueil() {
    Bibliothèque d'ateliers
    ===================================================================== */
 function atelierFilters() {
-  if (!S.ui.af) S.ui.af = { q: '', niveaux: activeLevels().map((l) => l.code), domaine: '', periode: '', type: '', fav: false, todo: false, tri: 'recent', annee: '' };
+  if (!S.ui.af) S.ui.af = { q: '', niveaux: activeLevels().map((l) => l.code), domaine: '', sous: [], periode: '', type: '', fav: false, todo: false, tri: 'recent', annee: '' };
   if (S.ui.af.annee && S.ui.af.annee !== 'aucune' && !S.settings.annees.some((x) => x.id === S.ui.af.annee)) S.ui.af.annee = '';
   const codes = activeLevels().map((l) => l.code);
   S.ui.af.niveaux = S.ui.af.niveaux.filter((c) => codes.includes(c));
@@ -779,14 +780,16 @@ routes.ateliers = function viewAteliers() {
       ${[['recent', 'Ajoutés récemment'], ['titre', 'Titre, de A à Z'], ['usage', 'Utilisés récemment'], ['jamais', 'Jamais utilisés d’abord']].map(([v, t]) => `<option value="${v}" ${F.tri === v ? 'selected' : ''}>${t}</option>`).join('')}
     </select>
   </div>
+  <div id="af-sous" class="sd-boite"></div>
   <p class="muted" id="af-count" style="margin:-10px 0 14px"></p>
   <div class="grid" id="atelier-grid"></div>`;
   renderAtelierGrid();
+  const sousPeindre = sousFiltre($('#af-sous'), () => F.domaine, () => F.sous, (l) => { F.sous = l; renderAtelierGrid(); });
   main.oninput = (e) => { if (e.target.id === 'af-q') { F.q = e.target.value; renderAtelierGrid(); } };
   main.onchange = (e) => {
     const t = e.target;
     switch (t.id) {
-      case 'af-domaine': F.domaine = t.value; break;
+      case 'af-domaine': F.domaine = t.value; if (F.domaine) F.sous = F.sous.filter((x) => sousDe(F.domaine).includes(x)); sousPeindre(!!F.domaine || F.sous.length > 0); break;
       case 'af-annee': F.annee = t.value; break;
       case 'af-periode': F.periode = t.value; break;
       case 'af-type': F.type = t.value; break;
@@ -824,6 +827,7 @@ function filteredAteliers() {
   let list = S.ateliers.filter((a) => {
     if (F.niveaux.length < all.length && !(a.niveaux || []).some((c) => F.niveaux.includes(c))) return false;
     if (F.domaine && a.domaine !== F.domaine) return false;
+    if (!sousOK(a, F.sous)) return false;
     if (F.annee === 'aucune' && (a.annees || []).length) return false;
     if (F.annee && F.annee !== 'aucune' && !(a.annees || []).includes(F.annee)) return false;
     if (F.periode && !(a.periodes || []).includes(F.periode)) return false;
@@ -831,7 +835,7 @@ function filteredAteliers() {
     if (F.fav && !a.favori) return false;
     if (F.todo && !isTodo(a)) return false;
     if (words.length) {
-      const hay = norm([a.titre, (a.tags || []).join(' '), a.materiel, a.objectif, a.notes, a.domaine, a.type, a.fileName].join(' '));
+      const hay = norm([a.titre, (a.tags || []).join(' '), a.materiel, a.objectif, a.notes, a.domaine, sousTexte(a), a.type, a.fileName].join(' '));
       if (!words.every((w) => hay.includes(w))) return false;
     }
     return true;
@@ -855,6 +859,7 @@ function tileHTML(a, usage) {
       <div class="gm-row">${(a.niveaux || []).length ? a.niveaux.map((c) => gm(c, 'sm')).join('') : '<span class="dom todo">Niveau à préciser</span>'}</div>
       <h3>${esc(a.titre)}</h3>
       <p class="dom ${a.domaine ? '' : 'todo'}">${dom}</p>
+      ${sousTexte(a) ? `<p class="dom sd">${esc(sousTexte(a))}</p>` : ''}
       ${u ? `<p class="dom">Utilisé le ${esc(fmtDM(u.last))}</p>` : ''}
     </div>
   </button>`;
@@ -932,6 +937,7 @@ function openAtelier(id, focusTitle) {
   if (!a) { toast('Cet atelier n’existe plus.'); return; }
   const lv = S.settings.niveaux.filter((n) => n.actif || (a.niveaux || []).includes(n.code));
   const u = computeUsage().get(a.id);
+  const sousMemo = {};
   dlg.className = 'wide';
   dlg.innerHTML = `
   <div class="dlg-head"><h2 id="ad-h">${esc(a.titre || 'Sans titre')}</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
@@ -941,6 +947,7 @@ function openAtelier(id, focusTitle) {
       <label class="field"><span>Titre</span><input name="titre" value="${esc(a.titre)}"></label>
       <div class="field"><span>Niveaux</span><div class="gm-row">${lv.map((l) => `<button type="button" class="gm" style="--c:${esc(l.couleur)}" data-act="ad-niv" data-code="${l.code}" aria-pressed="${(a.niveaux || []).includes(l.code)}" title="${esc(l.nom)}">${esc(l.code)}</button>`).join('')}</div></div>
       <label class="field"><span>Domaine d’apprentissage</span><select name="domaine">${optionList(S.settings.domaines, a.domaine, 'À préciser')}</select></label>
+      <div class="field"><span>Sous-domaines (un ou plusieurs)</span><div id="ad-sous">${sousChipsHTML(a.domaine, a.sousDomaines, 'ad-sous')}</div></div>
       <label class="field"><span>Type d’atelier</span><select name="type">${optionList(S.settings.types, a.type, 'À préciser')}</select></label>
       <div class="field"><span>Années scolaires</span><div class="chip-row">${[...S.settings.annees].sort((x, y) => x.debut.localeCompare(y.debut)).map((y) => `<button type="button" class="toggle" data-act="ad-an" data-id="${y.id}" aria-pressed="${(a.annees || []).includes(y.id)}">${esc(y.nom)}</button>`).join('')}</div></div>
       <div class="field"><span>Périodes</span><div class="chip-row">${S.settings.periodes.map((p) => `<button type="button" class="toggle" data-act="ad-per" data-p="${esc(p)}" aria-pressed="${(a.periodes || []).includes(p)}">${esc(p)}</button>`).join('')}</div></div>
@@ -974,7 +981,8 @@ function openAtelier(id, focusTitle) {
   };
   dlg.onchange = (e) => {
     const t = e.target;
-    if (t.name === 'domaine' || t.name === 'type') a[t.name] = t.value;
+    if (t.name === 'domaine') { const av = a.domaine; a.domaine = t.value; sousChangeDomaine(a, av, sousMemo); $('#ad-sous').innerHTML = sousChipsHTML(a.domaine, a.sousDomaines, 'ad-sous'); }
+    else if (t.name === 'type') a[t.name] = t.value;
     else if (t.name === 'favori') a.favori = t.checked;
     else return;
     saveSoon('ateliers', a);
@@ -999,6 +1007,7 @@ function openAtelier(id, focusTitle) {
         a.annees = a.annees.includes(id) ? a.annees.filter((x) => x !== id) : [...a.annees, id];
         b.setAttribute('aria-pressed', a.annees.includes(id)); saveSoon('ateliers', a); break;
       }
+      case 'ad-sous': a.sousDomaines = sousBascule(a.sousDomaines, b.dataset.sous); b.setAttribute('aria-pressed', a.sousDomaines.includes(b.dataset.sous)); saveSoon('ateliers', a); break;
       case 'ad-open': openStoredFile(a.fileId, a.fileName, a.fileKind); break;
       case 'ad-replace': case 'ad-attach':
         pickFiles(async (files) => { await attachFileToAtelier(a, files[0]); openAtelier(a.id); }, false); break;
@@ -1052,7 +1061,7 @@ async function deleteAtelier(a) {
    ===================================================================== */
 function openPicker(niveau, onPick) {
   const lv = activeLevels();
-  const st = { q: '', niv: niveau && levelOf(niveau) ? [niveau] : lv.map((l) => l.code) };
+  const st = { q: '', sous: [], niv: niveau && levelOf(niveau) ? [niveau] : lv.map((l) => l.code) };
   dlg2.className = 'pick';
   dlg2.style.width = '';
   dlg2.innerHTML = `
@@ -1060,6 +1069,7 @@ function openPicker(niveau, onPick) {
   <div class="dlg-body picker">
     <input type="search" id="pk-q" placeholder="Rechercher un atelier…" aria-label="Rechercher">
     <div class="gm-row">${lv.map((l) => `<button class="gm" style="--c:${esc(l.couleur)}" data-act="pk-niv" data-code="${l.code}" aria-pressed="${st.niv.includes(l.code)}">${esc(l.code)}</button>`).join('')}</div>
+    <div id="pk-sous" class="sd-boite"></div>
     <div class="pk-list" id="pk-list"></div>
   </div>`;
   const render = () => {
@@ -1067,13 +1077,14 @@ function openPicker(niveau, onPick) {
     const all = st.niv.length === lv.length;
     const list = S.ateliers.filter((a) => {
       if (!all && !(a.niveaux || []).some((c) => st.niv.includes(c))) return false;
-      if (words.length) { const hay = norm([a.titre, (a.tags || []).join(' '), a.domaine].join(' ')); if (!words.every((w) => hay.includes(w))) return false; }
+      if (!sousOK(a, st.sous)) return false;
+      if (words.length) { const hay = norm([a.titre, (a.tags || []).join(' '), a.domaine, sousTexte(a)].join(' ')); if (!words.every((w) => hay.includes(w))) return false; }
       return true;
     }).sort((a, b) => a.titre.localeCompare(b.titre, 'fr', { sensitivity: 'base' }));
-    $('#pk-list').innerHTML = list.length ? list.map((a) => `<button class="pk-item" data-pick="${a.id}"><span class="pk-th">${a.thumb ? `<img src="${a.thumb}" alt="">` : esc(KIND_LABEL[a.fileKind] || 'Fiche')}</span><span><strong>${esc(a.titre)}</strong><small>${(a.niveaux || []).map((c) => gm(c, 'sm')).join('')} ${esc(a.domaine || '')}</small></span></button>`).join('')
+    $('#pk-list').innerHTML = list.length ? list.map((a) => `<button class="pk-item" data-pick="${a.id}"><span class="pk-th">${a.thumb ? `<img src="${a.thumb}" alt="">` : esc(KIND_LABEL[a.fileKind] || 'Fiche')}</span><span><strong>${esc(a.titre)}</strong><small>${(a.niveaux || []).map((c) => gm(c, 'sm')).join('')} ${esc(a.domaine || '')}${sousTexte(a) ? ' · ' + esc(sousTexte(a)) : ''}</small></span></button>`).join('')
       : `<p class="muted" style="padding:14px 6px">${S.ateliers.length ? 'Aucun atelier trouvé.' : 'Votre bibliothèque est vide : ajoutez d’abord des fiches dans l’onglet Ateliers.'}</p>`;
   };
-  render();
+  render(); sousFiltre($('#pk-sous'), () => '', () => st.sous, (l) => { st.sous = l; render(); });
   dlg2.showModal();
   focusSearch($('#pk-q'));
   dlg2.oninput = (e) => { if (e.target.id === 'pk-q') { st.q = e.target.value; render(); } };
@@ -1895,6 +1906,9 @@ routes.reglages = function viewReglages() {
         <label class="field"><span>Types d’atelier</span><textarea data-list="types" rows="9">${esc(s.types.join('\n'))}</textarea></label>
         <label class="field"><span>Périodes</span><textarea data-list="periodes" rows="9">${esc(s.periodes.join('\n'))}</textarea></label>
       </div>
+      <div class="field" style="margin-top:14px"><span>Sous-domaines, pour chaque domaine</span>
+        <p class="muted small">Une ligne par sous-domaine. Modifier une ligne la renomme aussi dans les ateliers et les séquences. Un sous-domaine supprimé reste sur les fiches qui l’utilisent déjà.</p>
+        <div id="sd-reglages">${sousReglagesHTML()}</div></div>
       <label class="field" style="margin-top:14px"><span>Liens utiles de l’accueil, sous la forme « Titre | adresse »</span><textarea data-list="liens" rows="7">${esc(s.liens.map((l) => l.titre + ' | ' + l.url).join('\n'))}</textarea></label>
     </section>
     <section class="set-sec"><h2>Sauvegarde</h2>
@@ -1911,9 +1925,16 @@ routes.reglages = function viewReglages() {
   </div>`;
   storageInfo();
   refreshDiskSection();
-  let listT = null;
+  let listT = null, sousT = null;
+  const lignes = (t) => [...new Set(t.value.split('\n').map((x) => x.trim()).filter(Boolean))];
+  let domAvant = [...s.domaines]; const sousAvant = {};
+  const sousRepeindre = () => { S.ui.sdOuverts = $$('.sd-reg[open]', main).map((d) => d.dataset.dom); $('#sd-reglages').innerHTML = sousReglagesHTML(); };
   main.oninput = (e) => {
     const t = e.target;
+    if (t.dataset.sdreg) {
+      const d = t.dataset.sdreg; sousAvant[d] = sousAvant[d] || [...sousDe(d)];
+      clearTimeout(sousT); sousT = setTimeout(() => { (s.sousDomaines = s.sousDomaines || {})[d] = lignes(t); saveSettings(); }, 400); return;
+    }
     if (t.dataset.s && t.type !== 'checkbox') { s[t.dataset.s] = t.value; applyBrand(); saveSettings(); }
     else if (t.dataset.an || t.dataset.anp) anneesInput(t);
     else if (t.dataset.disk) { Disk.meta.chemin = t.value; clearTimeout(Disk.ct); Disk.ct = setTimeout(() => Disk.saveMeta(), 400); }
@@ -1933,6 +1954,17 @@ routes.reglages = function viewReglages() {
   };
   main.onchange = async (e) => {
     const t = e.target;
+    if (t.dataset.sdreg) {
+      clearTimeout(sousT); const d = t.dataset.sdreg; const av = sousAvant[d] || [...sousDe(d)]; const ap = lignes(t); delete sousAvant[d];
+      const n = await sousRenommer(d, lignesRenommees(av, ap)); (s.sousDomaines = s.sousDomaines || {})[d] = ap; await saveSettings(true);
+      if (n) toast(`Sous-domaine renommé dans ${plural(n, 'fiche ou séquence', 'fiches et séquences')}.`);
+      sousRepeindre(); return;
+    }
+    if (t.dataset.list === 'domaines') {
+      clearTimeout(listT); const ap = lignes(t); const p = lignesRenommees(domAvant, ap); s.domaines = ap; domAvant = [...ap];
+      const n = await domRenommer(p); await saveSettings(true); if (n) toast(`Domaine renommé dans ${plural(n, 'fiche ou séquence', 'fiches et séquences')}.`);
+      sousRepeindre(); return;
+    }
     if (t.name === 'theme') { s.theme = t.value; applyTheme(); saveSettings(); return; }
     if (t.dataset.cal) { await calChange(t); return; }
     if (t.dataset.s === 'alsaceMoselle') { s.alsaceMoselle = t.checked; await saveSettings(true); refreshAnneesSection(); return; }
@@ -1955,6 +1987,7 @@ routes.reglages = function viewReglages() {
     if (b.dataset.act === 'backup-export') { await exportBackup(); routes.reglages(); }
     else if (b.dataset.act === 'backup-import') pickFiles((f) => importBackup(f[0]), false, '.zip');
     else if (b.dataset.act === 'wipe') wipeAll();
+    else if (b.dataset.act === 'sd-officiel') { const d = b.closest('.sd-reg').dataset.dom; if (confirm(`Revenir à la liste officielle des sous-domaines pour « ${d} » ?`)) { delete s.sousDomaines[d]; await saveSettings(true); sousRepeindre(); } }
     else if (calClick(b)) return;
     else if (!(await diskClick(b))) anneesClick(b);
   };
@@ -4341,18 +4374,19 @@ function openDocument(id) {
    ===================================================================== */
 function atelierPicker({ titre = 'Choisir un atelier', where = '', niv, anneeIso, onPick }) {
   const lv = activeLevels();
-  const st = { niv: niv && (niv === 'tous' || levelOf(niv)) ? niv : (lv[0] ? lv[0].code : 'tous'), q: '', creer: false, autres: !!S.ui.planAutres };
+  const st = { niv: niv && (niv === 'tous' || levelOf(niv)) ? niv : (lv[0] ? lv[0].code : 'tous'), q: '', sous: [], neuf: {}, creer: false, autres: !!S.ui.planAutres };
   const an = anneeOf(anneeIso || todayISO()) || anneeCourante();
   dlg2.className = 'pick'; dlg2.style.width = '';
   const render = () => {
     const words = norm(st.q).split(/\s+/).filter(Boolean);
     const list = S.ateliers.filter((a) => {
       if (!st.autres && st.niv !== 'tous' && (a.niveaux || []).length && !(a.niveaux || []).includes(st.niv)) return false;
-      if (words.length) { const hay = norm([a.titre, (a.tags || []).join(' '), a.domaine].join(' ')); if (!words.every((w) => hay.includes(w))) return false; }
+      if (!sousOK(a, st.sous)) return false;
+      if (words.length) { const hay = norm([a.titre, (a.tags || []).join(' '), a.domaine, sousTexte(a)].join(' ')); if (!words.every((w) => hay.includes(w))) return false; }
       return true;
     }).sort((a, b) => a.titre.localeCompare(b.titre, 'fr', { sensitivity: 'base' }));
     const exact = S.ateliers.some((a) => norm(a.titre).trim() === norm(st.q).trim());
-    $('#pp-list').innerHTML = (list.length ? list.map((a) => `<button class="pk-item" data-pick="${a.id}"><span class="pk-th">${a.thumb ? `<img src="${a.thumb}" alt="">` : esc(KIND_LABEL[a.fileKind] || 'Fiche')}</span><span><strong>${esc(a.titre)}</strong><small>${(a.niveaux || []).map((c) => gm(c, 'sm')).join('')} ${esc(a.domaine || '')}</small></span></button>`).join('')
+    $('#pp-list').innerHTML = (list.length ? list.map((a) => `<button class="pk-item" data-pick="${a.id}"><span class="pk-th">${a.thumb ? `<img src="${a.thumb}" alt="">` : esc(KIND_LABEL[a.fileKind] || 'Fiche')}</span><span><strong>${esc(a.titre)}</strong><small>${(a.niveaux || []).map((c) => gm(c, 'sm')).join('')} ${esc(a.domaine || '')}${sousTexte(a) ? ' · ' + esc(sousTexte(a)) : ''}</small></span></button>`).join('')
       : `<p class="muted" style="padding:10px 6px">${S.ateliers.length ? 'Aucun atelier ne correspond.' : 'Votre bibliothèque est vide.'}</p>`)
       + (st.q.trim() && !exact ? `<button class="pk-item pk-create" data-act="pp-create-q"><span class="pk-th">${I.plus}</span><span><strong>Créer l’atelier « ${esc(st.q.trim())} »</strong><small>Il sera ajouté à la bibliothèque.</small></span></button>` : '');
   };
@@ -4363,6 +4397,7 @@ function atelierPicker({ titre = 'Choisir un atelier', where = '', niv, anneeIso
         <label class="field"><span>Domaine</span><select id="pp-dom">${optionList(S.settings.domaines, guessDomaine(st.q), 'À préciser')}</select></label>
         <label class="field"><span>Type</span><select id="pp-type">${optionList(S.settings.types, '', 'À préciser')}</select></label>
       </div>
+      <div class="field"><span>Sous-domaines (un ou plusieurs)</span><div id="pp-sousn"></div></div>
       <label class="field"><span>Objectif (facultatif)</span><textarea id="pp-obj" rows="2"></textarea></label>
       <label class="field"><span>Matériel à préparer (facultatif)</span><textarea id="pp-mat" rows="3" placeholder="Une ligne par élément"></textarea></label>
       <p class="muted small">Niveau : celui choisi en haut.${an ? ` Année : ${esc(an.nom)}.` : ''} Vous pourrez joindre une fiche PDF ou Word plus tard depuis l’onglet Ateliers.</p>
@@ -4376,17 +4411,19 @@ function atelierPicker({ titre = 'Choisir un atelier', where = '', niv, anneeIso
       <div class="gm-row" role="radiogroup" aria-label="Pour quel niveau ?"><span class="muted small">Pour :</span>${lv.map((l) => `<button class="gm" style="--c:${esc(l.couleur)}" data-act="pp-niv" data-code="${l.code}" aria-pressed="${st.niv === l.code}">${esc(l.code)}</button>`).join('')}<button class="gm" style="--c:#E6DFD1" data-act="pp-niv" data-code="tous" aria-pressed="${st.niv === 'tous'}">Tous</button></div>
       ${st.creer ? formHTML() : `<input type="search" id="pp-q" placeholder="Rechercher ou taper le nom d’un nouvel atelier…" value="${esc(st.q)}" aria-label="Rechercher un atelier">
       <label class="check small"><input type="checkbox" id="pp-autres" ${st.autres ? 'checked' : ''}> Montrer aussi les ateliers des autres niveaux</label>
+      <div id="pp-sous" class="sd-boite"></div>
       <div class="pk-list" id="pp-list"></div>
       <p><button class="add-link" data-act="pp-new">${I.plus} Créer un nouvel atelier</button></p>`}
     </div>`;
-    if (!st.creer) { render(); focusSearch($('#pp-q'), true); }
-    else $('#pp-titre').focus();
+    if (!st.creer) { render(); sousFiltre($('#pp-sous'), () => '', () => st.sous, (l) => { st.sous = l; render(); }); focusSearch($('#pp-q'), true); }
+    else { st.neuf = { domaine: $('#pp-dom').value, sousDomaines: [] }; neufSous(); $('#pp-titre').focus(); }
   };
+  const memo = {}; const neufSous = () => { $('#pp-sousn').innerHTML = sousChipsHTML(st.neuf.domaine, st.neuf.sousDomaines, 'pp-sous'); };
   const done = (atelierId) => { dlg2.close(); onPick(atelierId, st.niv); };
   paint();
   dlg2.showModal();
   dlg2.oninput = (e) => { if (e.target.id === 'pp-q') { st.q = e.target.value; render(); } };
-  dlg2.onchange = (e) => { if (e.target.id === 'pp-autres') { st.autres = e.target.checked; S.ui.planAutres = st.autres; render(); } };
+  dlg2.onchange = (e) => { if (e.target.id === 'pp-dom') { const av = st.neuf.domaine; st.neuf.domaine = e.target.value; sousChangeDomaine(st.neuf, av, memo); neufSous(); } else if (e.target.id === 'pp-autres') { st.autres = e.target.checked; S.ui.planAutres = st.autres; render(); } };
   dlg2.onkeydown = (e) => { if (e.key === 'Enter' && e.target.id === 'pp-q') { const first = $('#pp-list .pk-item'); if (first) { e.preventDefault(); first.click(); } } };
   dlg2.onclick = async (e) => {
     const pk = e.target.closest('[data-pick]'); if (pk) { done(pk.dataset.pick); return; }
@@ -4395,13 +4432,14 @@ function atelierPicker({ titre = 'Choisir un atelier', where = '', niv, anneeIso
       case 'close': dlg2.close(); break;
       case 'pp-niv': st.niv = b.dataset.code; $$('[data-act=pp-niv]', dlg2).forEach((x) => x.setAttribute('aria-pressed', x === b)); if (!st.creer) render(); break;
       case 'pp-new': case 'pp-create-q': st.creer = true; paint(); break;
+      case 'pp-sous': st.neuf.sousDomaines = sousBascule(st.neuf.sousDomaines, b.dataset.sous); neufSous(); break;
       case 'pp-back': st.q = $('#pp-titre').value; st.creer = false; paint(); break;
       case 'pp-save': {
         const t = $('#pp-titre').value.trim();
         if (!t) { toast('Donnez un titre à l’atelier.'); $('#pp-titre').focus(); return; }
         const a = {
           id: uid(), titre: t, niveaux: st.niv === 'tous' ? activeLevels().map((l) => l.code) : [st.niv],
-          domaine: $('#pp-dom').value, type: $('#pp-type').value, periodes: [], objectif: $('#pp-obj').value, materiel: $('#pp-mat').value,
+          domaine: $('#pp-dom').value, sousDomaines: st.neuf.sousDomaines, type: $('#pp-type').value, periodes: [], objectif: $('#pp-obj').value, materiel: $('#pp-mat').value,
           notes: '', tags: [], favori: false, annees: an ? [an.id] : [],
           fileId: null, fileName: '', fileKind: null, thumb: null, createdAt: Date.now(), updatedAt: Date.now(),
         };
@@ -4450,7 +4488,7 @@ routes.sequences = function viewSequences(id) {
   };
 };
 function seqSearchText(q) {
-  const parts = [q.titre, q.commentaire, q.domaine];
+  const parts = [q.titre, q.commentaire, q.domaine, sousTexte(q)];
   for (const s of q.seances || []) { parts.push(s.titre, s.commentaire); for (const en of s.ateliers || []) parts.push((findAtelier(en.atelierId) || {}).titre); }
   return norm(parts.join(' '));
 }
@@ -4478,7 +4516,7 @@ function seqAteliers(q) {
 }
 function renderSeqEditor(q) {
   const ed = $('#sq-editor'); if (!ed) return;
-  S.ctx.sequence = q;
+  S.ctx.sequence = q; const sousMemo = {};
   const lv = S.settings.niveaux.filter((n) => n.actif || (q.niveaux || []).includes(n.code));
   const mats = seqAteliers(q);
   ed.innerHTML = `
@@ -4496,6 +4534,7 @@ function renderSeqEditor(q) {
   <div class="seq-meta">
     <div class="field"><span>Niveaux</span><div class="gm-row">${lv.map((l) => `<button class="gm" style="--c:${esc(l.couleur)}" data-act="sq-niv" data-code="${l.code}" aria-pressed="${(q.niveaux || []).includes(l.code)}" title="${esc(l.nom)}">${esc(l.code)}</button>`).join('')}</div></div>
     <label class="field"><span>Domaine</span><select data-sf="domaine">${optionList(S.settings.domaines, q.domaine, 'À préciser')}</select></label>
+    <div class="field sq-sous"><span>Sous-domaines (un ou plusieurs)</span><div id="sq-sous">${sousChipsHTML(q.domaine, q.sousDomaines, 'sq-sous')}</div></div>
     <div class="field"><span>Périodes</span><div class="chip-row">${S.settings.periodes.map((p) => `<button class="toggle" data-act="sq-per" data-p="${esc(p)}" aria-pressed="${(q.periodes || []).includes(p)}">${esc(p)}</button>`).join('')}</div></div>
     <div class="field"><span>Années scolaires</span><div class="chip-row">${anneesTriees().map((y) => `<button class="toggle" data-act="sq-an" data-id="${y.id}" aria-pressed="${(q.annees || []).includes(y.id)}">${esc(y.nom)}</button>`).join('')}</div></div>
   </div>
@@ -4522,7 +4561,7 @@ function renderSeqEditor(q) {
   renderSeqList();
   ed.oninput = (e) => {
     const t = e.target;
-    if (t.dataset.sf) { q[t.dataset.sf] = t.value; if (t.dataset.sf === 'commentaire') autogrow(t); saveSoon('sequences', q); if (t.dataset.sf !== 'commentaire') { clearTimeout(listTimer); listTimer = setTimeout(renderSeqList, 400); } return; }
+    if (t.dataset.sf) { const av = q.domaine; q[t.dataset.sf] = t.value; if (t.dataset.sf === 'domaine') { sousChangeDomaine(q, av, sousMemo); $('#sq-sous').innerHTML = sousChipsHTML(q.domaine, q.sousDomaines, 'sq-sous'); } if (t.dataset.sf === 'commentaire') autogrow(t); saveSoon('sequences', q); if (t.dataset.sf !== 'commentaire') { clearTimeout(listTimer); listTimer = setTimeout(renderSeqList, 400); } return; }
     const li = t.closest('[data-sid]'); if (!li || !t.dataset.ef) return;
     const s = q.seances.find((x) => x.id === li.dataset.sid); s[t.dataset.ef] = t.value; autogrow(t); saveSoon('sequences', q);
   };
@@ -4535,6 +4574,7 @@ function renderSeqEditor(q) {
     const toggle = (key, v) => { q[key] = q[key] || []; q[key] = q[key].includes(v) ? q[key].filter((x) => x !== v) : [...q[key], v]; b.setAttribute('aria-pressed', q[key].includes(v)); saveSoon('sequences', q); renderSeqList(); };
     switch (b.dataset.act) {
       case 'sq-niv': toggle('niveaux', b.dataset.code); break;
+      case 'sq-sous': toggle('sousDomaines', b.dataset.sous); break;
       case 'sq-per': toggle('periodes', b.dataset.p); break;
       case 'sq-an': toggle('annees', b.dataset.id); break;
       case 'se-new': q.seances.push(newSeance(q.seances.length + 1)); saveSoon('sequences', q); renderSeqEditor(q); { const all = $$('.se-title', ed); const last = all[all.length - 1]; if (last) { last.focus(); last.select(); } } break;
@@ -4574,7 +4614,7 @@ function renderSeqEditor(q) {
   };
 }
 function seqDocHTML(q) {
-  const meta = [q.domaine, (q.niveaux || []).length ? 'Niveaux : ' + sortCodes(q.niveaux).join(', ') : '', (q.periodes || []).length ? 'Périodes : ' + q.periodes.join(', ') : '',
+  const meta = [q.domaine, sousTexte(q) ? 'Sous-domaines : ' + sousTexte(q) : '', (q.niveaux || []).length ? 'Niveaux : ' + sortCodes(q.niveaux).join(', ') : '', (q.periodes || []).length ? 'Périodes : ' + q.periodes.join(', ') : '',
     S.settings.annees.filter((y) => (q.annees || []).includes(y.id)).map((y) => y.nom).join(', ')].filter(Boolean).join(' – ');
   const rows = (q.seances || []).map((s, i) => {
     const ats = planEntriesSorted(s.ateliers || []).map((en) => { const a = findAtelier(en.atelierId); if (!a) return ''; const l = en.niveau === 'tous' ? null : levelOf(en.niveau); return `<p class="pl-e" style="border-left:4pt solid ${esc(l ? l.couleur : '#D9D2C3')}"><b>${esc(l ? l.code : 'Tous')}</b> ${esc(a.titre)}</p>`; }).join('');
@@ -6631,6 +6671,77 @@ routes.periode = function viewPeriode() {
     else if (act === 'pv-print') printHTML(`<div class="pr pv-pr">${prHead('Période ' + p.nom, `${an.nom} · du ${fmtDM(p.debut)} au ${fmtDM(p.fin)}`)}${$('#pv-table').outerHTML}</div>`);
   };
 };
+
+/* =====================================================================
+   Sous-domaines : listes réglables par domaine (S.settings.sousDomaines[domaine]), sinon ceux du programme officiel
+   ===================================================================== */
+function sousOfficiels(dom) {
+  const n = norm(dom).trim(); if (!n) return [];
+  const d = PROGRAMME.find((x) => !x.horsProgramme && [x.court, x.titre].some((y) => y && norm(y).trim() === n)) || PROGRAMME.find((x) => pgDomMatches(x, dom));
+  return d ? d.sous.map((x) => x.titre) : [];
+}
+const sousPerso = (dom) => Array.isArray((S.settings.sousDomaines || {})[dom]);
+const sousDe = (dom) => (!dom ? [] : sousPerso(dom) ? S.settings.sousDomaines[dom] : sousOfficiels(dom));
+const sousTexte = (o) => (o.sousDomaines || []).join(', ');
+/* cases à cocher des sous-domaines d'une fiche ou d'une séquence (ceux retirés des réglages restent visibles s'ils sont choisis) */
+function sousChipsHTML(dom, choisis, act) {
+  const sel = choisis || []; const list = [...sousDe(dom), ...sel.filter((x) => !sousDe(dom).includes(x))];
+  if (!dom) return '<p class="muted small">Choisissez d’abord un domaine.</p>';
+  if (!list.length) return '<p class="muted small">Aucun sous-domaine pour ce domaine. Ajoutez-en dans Réglages et sauvegarde, rubrique « Listes ».</p>';
+  return `<div class="chip-row">${list.map((x) => `<button type="button" class="toggle" data-act="${act}" data-sous="${esc(x)}" aria-pressed="${sel.includes(x)}">${esc(x)}</button>`).join('')}</div>`;
+}
+/* changement de domaine : ne garde que les sous-domaines du nouveau ; revenir à l'ancien domaine les retrouve */
+function sousChangeDomaine(o, avant, memo) {
+  memo[avant || ''] = o.sousDomaines || [];
+  o.sousDomaines = memo[o.domaine || ''] || (o.sousDomaines || []).filter((x) => sousDe(o.domaine).includes(x));
+}
+const sousBascule = (list, v) => ((list || []).includes(v) ? list.filter((x) => x !== v) : [...(list || []), v]);
+const sousOK = (a, choisis) => !choisis.length || (a.sousDomaines || []).some((x) => choisis.includes(x));
+/* filtre repliable, commun à la page Ateliers et aux fenêtres « + atelier » */
+function sousFiltreHTML(dom, choisis, ouvert) {
+  const groupes = (dom ? [dom] : S.settings.domaines).map((d) => [d, sousDe(d)]).filter(([, l]) => l.length);
+  if (!groupes.length) return '';
+  return `<details class="sd-filtre" ${ouvert ? 'open' : ''}><summary>Sous-domaines${choisis.length ? ` <b class="sd-n">${choisis.length}</b>` : ''}</summary>
+    <div class="sd-corps">${groupes.map(([d, l]) => `${dom ? '' : `<h4>${esc(d)}</h4>`}<div class="chip-row">${l.map((x) => `<button type="button" class="toggle" data-act="sd-f" data-sous="${esc(x)}" aria-pressed="${choisis.includes(x)}">${esc(x)}</button>`).join('')}</div>`).join('')}
+    ${choisis.length ? '<p><button type="button" class="add-link" data-act="sd-vide">Effacer les sous-domaines choisis</button></p>' : ''}</div></details>`;
+}
+/* branche le filtre dans une boîte ; changer(liste) est appelé à chaque choix */
+function sousFiltre(box, getDom, get, changer) {
+  if (!box) return;
+  const peindre = (ouvert) => { const c = $('.sd-corps', box); const y = c ? c.scrollTop : 0; box.innerHTML = sousFiltreHTML(getDom(), get(), ouvert); const n = $('.sd-corps', box); if (n) n.scrollTop = y; };
+  peindre(get().length > 0);
+  box.onclick = (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return; e.stopPropagation();
+    changer(b.dataset.act === 'sd-vide' ? [] : sousBascule(get(), b.dataset.sous)); peindre(true);
+  };
+  return peindre;
+}
+/* réglages : renommer une ligne renomme aussi dans les fiches et les séquences. Rend les paires [ancien, nouveau]. */
+function lignesRenommees(avant, apres) {
+  if (avant.length !== apres.length) return [];
+  return avant.map((x, i) => [x, apres[i]]).filter(([x, y]) => x !== y && !apres.includes(x) && !avant.includes(y));
+}
+async function sousRenommer(dom, paires) {
+  let n = 0;
+  for (const [store, list] of [['ateliers', S.ateliers], ['sequences', S.sequences]]) for (const o of list) {
+    if (o.domaine !== dom || !(o.sousDomaines || []).some((x) => paires.some(([p]) => p === x))) continue;
+    o.sousDomaines = o.sousDomaines.map((x) => (paires.find(([p]) => p === x) || [x, x])[1]); await saveNow(store, o); n++;
+  }
+  return n;
+}
+async function domRenommer(paires) {
+  let n = 0;
+  for (const [a, b] of paires) {
+    const sd = (S.settings.sousDomaines = S.settings.sousDomaines || {}); const l = sousPerso(a) ? sd[a] : sousOfficiels(a); delete sd[a]; sd[b] = l;
+    for (const [store, list] of [['ateliers', S.ateliers], ['sequences', S.sequences]]) for (const o of list) if (o.domaine === a) { o.domaine = b; await saveNow(store, o); n++; }
+  }
+  return n;
+}
+function sousReglagesHTML() {
+  return S.settings.domaines.map((d) => `<details class="sd-reg" data-dom="${esc(d)}" ${(S.ui.sdOuverts || []).includes(d) ? 'open' : ''}><summary>${esc(d)} <span class="muted small">${sousDe(d).length ? plural(sousDe(d).length, 'sous-domaine', 'sous-domaines') : 'aucun sous-domaine'}</span></summary>
+    <textarea data-sdreg="${esc(d)}" rows="${Math.max(3, sousDe(d).length + 1)}" aria-label="Sous-domaines : ${esc(d)}" placeholder="Une ligne par sous-domaine">${esc(sousDe(d).join('\n'))}</textarea>
+    ${sousPerso(d) && sousOfficiels(d).length ? '<p><button class="add-link" data-act="sd-officiel">Revenir à la liste officielle</button></p>' : ''}</details>`).join('');
+}
 
 /* =====================================================================
    Emploi du temps : journées types par jour de la semaine, vue de la semaine, volumes horaires

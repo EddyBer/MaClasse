@@ -65,6 +65,10 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
   officiel de l'année suivante (arrêté publié au Journal officiel).
 - Vues récentes : `routes.journee` (mode journée, créneau en cours), `routes.periode` (vue période et trous),
   `routes.materiel` (matériel de la semaine).
+- Sous-domaines : `a.sousDomaines` / `q.sousDomaines` (textes, plusieurs, ceux du domaine unique de la fiche ou de la
+  séquence). Listes dans `settings.sousDomaines[domaine]` seulement si modifiées, sinon programme officiel (`sousDe(dom)`).
+  Filtre commun `sousFiltre()` : au moins un des choisis. Renommer dans les réglages renomme dans les fiches.
+  Pas encore proposés dans l'emploi du temps (domaines seulement, choix exprimé).
 - Emploi du temps (`routes.edt`) : la journée type commune est le journal `estModele` sans `jourSemaine`
   (`modele()`) ; une journée propre à un jour est un journal `estModele` avec `jourSemaine` (1 à 6, id
   `modele-<n>`, `dayModel(wd)`). `modeleFor(date)` choisit le bon modèle pour créer un cahier. Domaines d'un

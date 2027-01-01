@@ -818,6 +818,24 @@ body.journee-on .sheet{margin:0;border-radius:0;border:0;padding:18px clamp(14px
 .pv-bar{display:block;border-radius:8px;background:var(--c);color:#2B2B2B;font-weight:600;font-size:12px;padding:5px 8px;text-align:center}
 #print-root .pv-pr .pv{font-size:10px}
 #print-root .pv-pr .pv-wrap{overflow:visible}
+/* ---------- Sous-domaines ---------- */
+.sd-boite:empty{display:none}
+#af-sous{margin:-10px 0 20px}
+.sd-filtre{border:1px solid var(--line);border-radius:12px;background:var(--tint)}
+.sd-filtre>summary,.sd-reg>summary{cursor:pointer;padding:9px 14px;font-weight:700;font-size:14px}
+.sd-n{display:inline-block;min-width:20px;text-align:center;border-radius:999px;background:var(--ink);color:var(--sheet);font-size:12px;padding:1px 6px;margin-left:4px}
+.sd-corps{padding:2px 14px 12px;max-height:38vh;overflow:auto}
+.sd-corps h4{margin:12px 0 6px;font-size:13px;color:var(--ink-2)}
+.sd-corps p{margin:10px 0 0}
+.sd-corps .toggle,#ad-sous .toggle,#sq-sous .toggle,#pp-sousn .toggle{padding:7px 12px;line-height:1.25}
+.picker .sd-filtre{flex:none}
+.picker .sd-corps{max-height:30vh}
+.sd-reg{border:1px solid var(--line);border-radius:10px;margin-bottom:6px}
+.sd-reg>textarea{display:block;width:calc(100% - 24px);margin:0 12px 12px}
+.sd-reg>p{margin:0 12px 10px}
+.tile .dom.sd{font-size:12px;opacity:.85}
+.sq-sous{flex-basis:100%;grid-column:1/-1}
+
 /* ---------- Emploi du temps ---------- */
 .sec-title{font-size:20px;margin:26px 0 10px}
 .edt-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;padding:10px 10px 14px;background:var(--sheet);-webkit-overflow-scrolling:touch}
