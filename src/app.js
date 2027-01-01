@@ -6740,8 +6740,8 @@ function edtActHTML(c, k, pr) {
   const ats = (cell.ateliers || []).map(findAtelier).filter(Boolean).map((a) => a.titre);
   const mods = edtMods(cell);
   return `${mods.length ? `<span class="edt-mod">${esc(mods.map((z) => z[1]).join(' · '))}</span>` : ''}${tx ? `<span class="edt-tx">${nl2br(tx)}</span>` : ''}${ats.length ? `<span class="edt-tx">${esc(ats.join(' · '))}</span>` : ''}
-    ${off.length ? `<span class="edt-off">${off.map(esc).join('<br>')}</span>` : !pr && (ks[0] === 'ateliers' || ks[0] === 'autres') ? '<span class="edt-off todo">Domaines à préciser</span>' : ''}
-    ${note ? `<span class="edt-note">${nl2br(note)}</span>` : ''}`;
+    ${note ? `<span class="edt-note">${nl2br(note)}</span>` : ''}
+    ${off.length ? `<span class="edt-off"><b>Domaine${off.length > 1 ? 's' : ''} :</b> ${esc(off.join(', '))}</span>` : !pr && (ks[0] === 'ateliers' || ks[0] === 'autres') ? '<span class="edt-off todo"><b>Domaine :</b> à préciser</span>' : ''}`;
 }
 function edtGridHTML(pr = false) {
   const { days, cols, blocs, pauses, T } = edtLayout(); const lv = activeLevels();
@@ -6862,13 +6862,22 @@ function edtSlotDialog(wd, cid) {
   };
   const finir = async (ms) => { S.ui.edtPortee = portee; for (const md of ms) await saveNow('journaux', md); dlg.close(); routes.edt(); };
   const noms = (ds) => ds.map((d) => JOURS_NOMS[d]).join(', ');
-  dlg.onchange = (e) => { if (e.target.matches('[data-coul]')) { lire(); c.couleur = e.target.value.toUpperCase(); peindre(); } else if (e.target.matches('[data-commun]')) { lire(); c.commun = e.target.checked; peindre(); } };
+  /* la couleur se met à jour sur place : redessiner la fenêtre retirerait le champ, et l'iPad fermerait son sélecteur */
+  const teinte = (h) => {
+    if (h) c.couleur = h.toUpperCase(); else delete c.couleur;
+    const v = edtCouleur(c); $$('.edt-coul', dlg).forEach((z) => z.setAttribute('aria-checked', z.dataset.h === v));
+    $('.edt-autre', dlg).classList.toggle('on', !!v && !EDT_COULEURS.some(([z]) => z === v));
+  };
+  const surCouleur = (e) => { if (e.target.matches('[data-coul]')) teinte(e.target.value); };
+  dlg.addEventListener('input', surCouleur); dlg.addEventListener('change', surCouleur);
+  dlg.addEventListener('close', () => { dlg.removeEventListener('input', surCouleur); dlg.removeEventListener('change', surCouleur); }, { once: true });
+  dlg.onchange = (e) => { if (e.target.matches('[data-commun]')) { lire(); c.commun = e.target.checked; peindre(); } };
   dlg.onclick = async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act;
     if (act === 'close') { dlg.close(); return; }
     if (act === 'edt-tog') { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); return; }
+    if (act === 'edt-coul') { teinte(b.dataset.h); return; }
     lire();
-    if (act === 'edt-coul') { if (b.dataset.h) c.couleur = b.dataset.h; else delete c.couleur; peindre(); return; }
     if (act === 'edt-at-del' || act === 'edt-at-add') {
       const k = b.closest('.edt-zone').dataset.zone; const ce = cell(k);
       if (act === 'edt-at-del') { ce.ateliers = ce.ateliers.filter((id) => id !== b.dataset.id); peindre(); }
