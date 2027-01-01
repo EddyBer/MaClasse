@@ -65,6 +65,8 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
   officiel de l'année suivante (arrêté publié au Journal officiel).
 - Vues récentes : `routes.journee` (mode journée, créneau en cours), `routes.periode` (vue période et trous),
   `routes.materiel` (matériel de la semaine).
+- Espace OneDrive (`OdEspace`, `odEspaceLire()`) : `/me/drive` (quota) et taille du dossier, dans les réglages, relu au
+  plus toutes les 5 minutes. Le détail par appareil a été proposé et refusé.
 - Sous-domaines : `a.sousDomaines` / `q.sousDomaines` (textes, plusieurs, ceux du domaine unique de la fiche ou de la
   séquence). Listes dans `settings.sousDomaines[domaine]` seulement si modifiées, sinon programme officiel (`sousDe(dom)`).
   Filtre commun `sousFiltre()` : au moins un des choisis. Renommer dans les réglages renomme dans les fiches.

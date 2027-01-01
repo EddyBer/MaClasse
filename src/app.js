@@ -3588,7 +3588,7 @@ function diskSectionHTML() {
 async function refreshDiskSection() {
   const sec = $('#disk-sec'); if (!sec) return;
   const open = $('details', sec) && $('details', sec).open;
-  sec.innerHTML = diskSectionHTML();
+  sec.innerHTML = diskSectionHTML(); odEspaceLire();
   if (open && $('details', sec)) $('details', sec).open = true;
   const p = $('#disk-pending');
   if (p) { const n = await diskPendingCount(); if ($('#disk-pending')) $('#disk-pending').textContent = n ? `${plural(n, 'fichier en attente', 'fichiers en attente')} d’écriture.` : 'Tous les fichiers sont à jour dans le dossier.'; }
@@ -3816,10 +3816,41 @@ function graphBlockHTML() {
     body = '<p>Recommandé : l’application enregistre directement dans votre OneDrive par Internet, sans logiciel à installer. Fonctionne sur ordinateur et sur iPad, avec les mêmes données.</p>';
     acts = `<button class="btn primary" data-act="g-login">Se connecter avec Microsoft</button>`;
   }
-  return `<section class="g-block"><h2>${I.cloud} OneDrive en direct</h2>${body}<div class="actions" style="margin:10px 0 18px">${acts}</div></section>`;
+  return `<section class="g-block"><h2>${I.cloud} OneDrive en direct</h2>${body}${on && signed ? `<div id="od-espace">${odEspaceHTML()}</div>` : ''}<div class="actions" style="margin:10px 0 18px">${acts}</div></section>`;
+}
+/* Espace de stockage du OneDrive : total du compte et taille du dossier de la classe (lecture seule) */
+const OdEspace = { cle: '', lu: 0, cours: false, info: null, err: '' };
+const fmtOctets = (n) => { const u = ['octets', 'Ko', 'Mo', 'Go', 'To']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return `${n.toLocaleString('fr-FR', { maximumFractionDigits: i < 2 || n >= 100 ? 0 : 1 })} ${u[i]}`; };
+function odEspaceHTML() {
+  const { info: o, err, cours } = OdEspace;
+  if (!o) return `<p class="muted small">${err ? esc(err) + ' <button class="add-link" data-act="od-espace">Réessayer</button>' : 'Espace de stockage : lecture en cours…'}</p>`;
+  const tot = o.total > 0; const pc = tot ? Math.min(100, (o.used / o.total) * 100) : 0; const reste = Math.max(0, o.total - o.used); const plein = tot && reste <= 0; const bas = tot && reste < o.total * 0.1;
+  return `<div class="od-esp"><h3>Espace de stockage</h3>
+    ${tot ? `<div class="od-barre${bas ? ' bas' : ''}" role="meter" aria-label="Espace OneDrive utilisé" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pc)}"><i style="width:${pc.toFixed(1)}%"></i></div>` : ''}
+    <p><strong>${fmtOctets(o.used)}${tot ? ` utilisés sur ${fmtOctets(o.total)}` : ' utilisés'}</strong>${tot ? ` (${pc > 0 && pc < 1 ? 'moins de 1' : Math.round(pc)} %). Il reste ${fmtOctets(reste)}.` : '.'}</p>
+    ${o.dossier != null ? `<p>Dossier de Ma classe : <strong>${fmtOctets(o.dossier)}</strong>.</p>` : ''}
+    ${bas ? `<p class="warn">${plein ? 'Votre OneDrive est plein : vos modifications risquent de ne plus y être enregistrées.' : 'Il reste moins de 10 % de place dans votre OneDrive. Une fois plein, vos modifications ne pourront plus y être enregistrées.'} Supprimez des fichiers dont vous n’avez plus besoin dans OneDrive, puis videz sa corbeille.</p>` : ''}
+    <p class="muted small">Le total compte tout votre OneDrive, y compris vos fichiers personnels. ${err ? esc(err) + ' ' : ''}Lu le ${esc(new Date(OdEspace.lu).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}. <button class="add-link" data-act="od-espace"${cours ? ' disabled' : ''}>Actualiser</button></p></div>`;
+}
+async function odEspaceLire(force) {
+  const E = OdEspace; if (!Disk.isGraph() || !Graph.signedIn() || !$('#od-espace')) return;
+  const cle = `${Graph.account() || ''}|${Disk.meta.handle.path}`;
+  if (E.cle !== cle) { E.cle = cle; E.info = null; E.err = ''; E.lu = 0; E.cours = false; }
+  if (E.cours || (!force && Date.now() - E.lu < 3e5)) return;
+  const montrer = () => { const el = $('#od-espace'); if (el) el.innerHTML = odEspaceHTML(); };
+  E.cours = true; montrer();
+  try {
+    const d = await Graph.api('GET', '/me/drive?$select=quota'); const q = (d && d.quota) || {};
+    if (typeof q.used !== 'number') throw new Error('quota absent');
+    const f = await Graph.api('GET', Graph.p('') + '?$select=size').catch(() => null);
+    if (E.cle !== cle) return;
+    E.info = { used: q.used, total: q.total || 0, dossier: f && typeof f.size === 'number' ? f.size : null }; E.lu = Date.now(); E.err = '';
+  } catch (e) { if (E.cle !== cle) return; E.err = navigator.onLine === false ? 'Pas de connexion Internet : espace non lu.' : 'L’espace de stockage n’a pas pu être lu.'; if (!E.info) E.lu = 0; }
+  E.cours = false; montrer();
 }
 async function graphClick(b) {
   switch (b.dataset.act) {
+    case 'od-espace': odEspaceLire(true); return true;
     case 'g-login': await Graph.login({ then: Disk.isGraph() ? 'sync' : 'pick', prompt: Graph.signedIn() || Disk.isGraph() ? '' : 'select_account' }); return true;
     case 'g-pick': graphPicker(); return true;
     case 'g-logout':
@@ -4803,6 +4834,7 @@ routes.onedrive = function viewOneDrive() {
     main.innerHTML = `<header class="page-head"><div><p class="crumb-top"><a href="#reglages">Réglages et sauvegarde</a> › OneDrive</p><h1>Connecter mon espace OneDrive</h1></div></header>
     <p class="lead muted">Connectez-vous avec votre compte Microsoft (Outlook, Hotmail, Live), puis choisissez le dossier de la classe. L’application y enregistre en continu tout votre travail, depuis l’ordinateur comme depuis l’iPad.</p>
     ${graphBlockHTML()}${Disk.supported && !Disk.isGraph() ? '<p class="muted small">Autre méthode, sur ordinateur seulement : <button class="add-link" data-act="od-local">passer par le dossier OneDrive de l’ordinateur</button>.</p>' : ''}`;
+    odEspaceLire();
     main.onclick = async (e) => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.dataset.act === 'od-local') { S.ui.odLocal = true; routes.onedrive(); return; } await graphClick(b); };
     main.onchange = main.oninput = null;
     return;

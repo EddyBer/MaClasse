@@ -6,6 +6,7 @@ from common import *
 from donnees import CLASSE as SEED
 DRIVE = {}   # chemin minuscule -> {name, data, mtime, folder}
 LOG = {'token': [], 'put': 0, 'fail_refresh': False, 'dl': 0}
+GO = 1024 ** 3; QUOTA = {'used': int(3.2 * GO), 'total': 5 * GO, 'ko': False, 'n': 0}
 def norm(p): return '/'.join(x for x in p.split('/') if x)
 def mkdirs(p):
     parts = norm(p).split('/') if norm(p) else []
@@ -17,7 +18,7 @@ def children(p):
     return [v for kk, v in DRIVE.items() if kk.startswith(pre) and '/' not in kk[len(pre):]]
 def item(k, v):
     d = {'name': v['name'], 'lastModifiedDateTime': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(v['mtime']))}
-    if v.get('folder'): d['folder'] = {'childCount': len(children(k))}
+    if v.get('folder'): d['folder'] = {'childCount': len(children(k))}; d['size'] = sum(len(x['data']) for kk, x in DRIVE.items() if kk.startswith(k + '/') and not x.get('folder'))
     else: d['file'] = {'mimeType': 'application/octet-stream'}; d['size'] = len(v['data']); d['@microsoft.graph.downloadUrl'] = 'https://dl.fake/' + U.quote(k); d['eTag'] = '"%s,%s"' % (k, v['mtime'])
     return d
 CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET,PUT,POST,DELETE,OPTIONS', 'Access-Control-Expose-Headers': 'Retry-After'}
@@ -42,6 +43,10 @@ async def handle(route):
     assert r.headers.get('authorization') == 'Bearer AT', r.headers
     path = U.unquote(U.urlsplit(url).path)[len('/v1.0'):]
     if path == '/me': return await route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps({'displayName': 'Anne-Sophie', 'mail': 'eddy.bernardeau@hotmail.com'}))
+    if path == '/me/drive':
+        QUOTA['n'] += 1
+        if QUOTA['ko']: return await route.fulfill(status=403, headers=CORS, content_type='application/json', body='{}')
+        return await route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps({'quota': {'used': QUOTA['used'], 'total': QUOTA['total'], 'remaining': QUOTA['total'] - QUOTA['used'], 'state': 'normal'}}))
     sub = ''
     if path.startswith('/me/drive/root:'):
         rest = path[len('/me/drive/root:'):]
@@ -96,6 +101,20 @@ async def main():
             await A.click('[data-act=gp-ok]'); await A.wait_for_timeout(6000)
             files = sorted(k for k, v in DRIVE.items() if not v.get('folder'))
             check(any(f.endswith('index.json') for f in files) and any('/journaux/' in f for f in files), f'données envoyées dans OneDrive ({len(files)} fichiers)')
+            # espace de stockage, dans les réglages
+            esp = lambda: A.inner_text('#od-espace'); t = await esp()
+            check('3,2 Go utilisés sur 5 Go (64 %)' in t and 'Il reste 1,8 Go' in t, 'espace OneDrive : utilisé, total et restant')
+            check('Dossier de Ma classe :' in t and await A.locator('#od-espace .warn').count() == 0, 'taille du dossier de la classe, pas d’alerte')
+            n0 = QUOTA['n']; await A.evaluate("location.hash='#accueil'"); await A.wait_for_timeout(400); await A.evaluate("location.hash='#reglages'"); await A.wait_for_timeout(800)
+            check(QUOTA['n'] == n0 and '3,2 Go' in await esp(), 'pas de nouvelle lecture à chaque ouverture des réglages')
+            QUOTA['used'] = int(4.7 * GO); await A.click('[data-act=od-espace]'); await A.wait_for_timeout(600); t = await esp()
+            check('94 %' in t and 'Il reste moins de 10 % de place' in t, 'moins de 10 % : avertissement')
+            await A.locator('#od-espace').screenshot(path=str(OUT / 'espace-onedrive.png'))
+            QUOTA['used'] = 5 * GO; await A.click('[data-act=od-espace]'); await A.wait_for_timeout(600); check('est plein' in await esp(), 'OneDrive plein : avertissement')
+            QUOTA['ko'] = True; await A.click('[data-act=od-espace]'); await A.wait_for_timeout(600); t = await esp()
+            check('n’a pas pu être lu' in t and '5 Go' in t, 'lecture impossible : dit clairement, dernier chiffre gardé')
+            QUOTA['ko'] = False; QUOTA['used'] = int(3.2 * GO); await A.click('[data-act=od-espace]'); await A.wait_for_timeout(600)
+            check('3,2 Go' in await esp() and 'pas pu' not in await esp(), 'Actualiser')
             await A.wait_for_timeout(5000)
             check(any(k.startswith('ma classe/sauvegardes/automatiques/sauvegarde du ') for k in DRIVE), 'sauvegarde automatique enregistrée dans OneDrive')
             check('Enregistrement en direct' in await A.inner_text('.g-block'), 'réglages : OneDrive en direct actif')
