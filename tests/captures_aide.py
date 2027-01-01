@@ -150,6 +150,18 @@ async def main():
             await pg.click('#af-sous [data-act=sd-vide]'); await pg.select_option('#af-domaine', ''); await pg.wait_for_timeout(300)
             await pg.click('.tile:has-text("Pâte à modeler")'); await pg.wait_for_timeout(1500); await shot(pg, 'atelier-fiche', '#dlg')
             await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
+            # Plusieurs fiches, corbeille, cahier pour remplaçant
+            await va('#ateliers'); await pg.click('[data-act=lot-on]')
+            for i in ('a4', 'a5', 'a6'): await pg.click(f'.tile[data-id={i}]')
+            await pg.mouse.move(5, 5); await shot(pg, 'ateliers-plusieurs')
+            await pg.click('[data-act=lot-modif]'); await pg.wait_for_timeout(300); await pg.locator('.lot-g[data-k=sousDomaines] .toggle').first.click(); await pg.locator('.lot-g[data-k=periodes] .toggle').nth(1).click()
+            await shot(pg, 'ateliers-modifier', '#dlg'); await pg.keyboard.press('Escape'); await pg.click('[data-act=lot-fin]')
+            await pg.evaluate(IDB, ['corbeille', """return [{id:'k1',type:'Atelier',titre:'Loto des couleurs',objets:[],refs:[],fichiers:[],supprimeLe:Date.now()-2*864e5,updatedAt:1},{id:'k2',type:'Séquence',titre:'Les saisons',objets:[],refs:[],fichiers:[],supprimeLe:Date.now()-9*864e5,updatedAt:1}]"""])
+            await pg.goto('about:blank'); await va('#corbeille', 1200); await shot(pg, 'corbeille', clip={'x': 0, 'y': 0, 'width': 1366, 'height': 420})
+            await pg.click('[data-act=co-vider]'); await pg.wait_for_timeout(500)
+            await va('#remplacant/2026-12-08', 1000); await pg.select_option('#rp-n', '2')
+            for k, v in {'contacts': 'ATSEM : Claire, présente toute la journée', 'arrivee': 'Accueil dans la classe dès 8 h 20. Sortie au portail à 16 h 30.', 'habitudes': 'Le responsable du jour distribue les étiquettes. Petite cloche pour le retour au calme.'}.items(): await pg.fill(f'[data-rpt={k}]', v)
+            await pg.mouse.move(5, 5); await shot(pg, 'remplacant', full=True)
             # Programmation et progressions
             await va('#programmation', 1200); await shot(pg, 'programmation')
             await va('#progressions', 1200)

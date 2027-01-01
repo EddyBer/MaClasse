@@ -87,6 +87,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
     <li><a href="#progressions">Progressions</a></li>
     <li><a href="#sequences">Séquences</a></li>
     <li><a href="#journaux">Cahiers journaux</a></li>
+    <li><a href="#remplacant">Cahier pour remplaçant</a></li>
     <li><a href="#planification">Planification</a></li>
     <li><a href="#materiel">Matériel</a></li>
     <li><a href="#rotations">Rotations</a></li>
@@ -95,6 +96,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
     <li><a href="#etiquettes">Élèves et étiquettes</a></li>
     <li><a href="#plan">Plan de classe</a></li>
     <li class="grp">Données</li>
+    <li><a href="#corbeille">Corbeille</a></li>
     <li><a href="#sauvegarde">OneDrive et sauvegardes</a></li>
     <li><a href="#reglages">Réglages et affichage</a></li>
     <li><a href="#questions">Questions fréquentes</a></li>
@@ -110,7 +112,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 
 <section id="demarrer">
   <h2><span class="n">1</span>Premiers pas</h2>
-  <p class="intro">L’application s’ouvre dans un navigateur (Chrome, Edge ou Safari), sur l’ordinateur comme sur l’iPad. Elle fonctionne aussi sans connexion une fois chargée.</p>
+  <p class="intro">L’application s’ouvre dans un navigateur (Chrome, Edge ou Safari), sur l’ordinateur comme sur l’iPad. Il faut Internet pour l’ouvrir. Si la connexion coupe ensuite, elle continue de fonctionner tant que vous ne la fermez pas, et envoie vos changements au retour du réseau.</p>
   <ol class="steps">
     <li><b>Ouvrir l’application</b> à l’adresse du site. Sur l’iPad, dans Safari : bouton Partager, puis <span class="k">Sur l’écran d’accueil</span>. Ma classe s’ouvre alors en plein écran comme une vraie application.</li>
     <li><b>Régler la classe</b> dans <span class="k">Réglages et sauvegarde</span> : nom de la classe, école, enseignante, niveaux actifs (TPS, PS, MS, GS et leurs couleurs) et jours de classe (par défaut lundi, mardi, jeudi et vendredi).</li>
@@ -234,7 +236,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
   <figure><img src="captures/atelier-fiche.webp" width="1200" height="876" alt="Fiche d’atelier : aperçu et champs" loading="lazy"><figcaption>Une fiche : titre, niveaux, domaine, type, années, périodes, objectif, matériel à préparer, remarques.</figcaption></figure>
   <ol class="steps" start="4">
     <li>Le <b>matériel à préparer</b> (une ligne par élément) alimente automatiquement l’onglet <a href="#materiel">Matériel</a>.</li>
-    <li><span class="k">Remplacer le fichier</span>, <span class="k">Ouvrir</span> le document, ou <span class="k">Supprimer la fiche</span>.</li>
+    <li><span class="k">Remplacer le fichier</span>, <span class="k">Ouvrir</span> le document, ou <span class="k">Supprimer la fiche</span> (elle va à la <a href="#corbeille">corbeille</a>).</li>
   </ol>
   <figure class="tiny"><img src="captures/ateliers-filtres.webp" width="1068" height="121" alt="Barre de filtres des ateliers" loading="lazy"><figcaption>Filtres : recherche (titre, mot-clé, matériel), niveaux, année, domaine, période, type, favoris, fiches à compléter et tri.</figcaption></figure>
   <h3>Les sous-domaines</h3>
@@ -245,6 +247,16 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
     <li>Le même filtre existe dans les fenêtres <span class="k">+ atelier</span> (cahiers journaux, planification, séquences…).</li>
   </ol>
   <figure><img src="captures/ateliers-sous-domaines.webp" width="1366" height="900" alt="Ateliers filtrés par deux sous-domaines" loading="lazy"><figcaption>Deux sous-domaines choisis : trois fiches trouvées.</figcaption></figure>
+  <h3>Modifier plusieurs fiches d’un coup</h3>
+  <ol class="steps">
+    <li>Filtrez si besoin, puis touchez <span class="k">Cocher plusieurs fiches</span> et cochez celles que vous voulez, ou <span class="k">Tout cocher</span>.</li>
+    <li><span class="k">Modifier…</span> change le domaine, les sous-domaines, les niveaux, les périodes, les années ou le type. Pour les listes, choisissez d’ajouter, de retirer ou de remplacer. Ce que vous ne touchez pas ne change pas.</li>
+    <li><span class="k">Annuler la dernière modification</span> remet les fiches comme avant, tant que vous n’avez pas touché <span class="k">Terminer</span>.</li>
+  </ol>
+  <div class="duo">
+    <figure><img src="captures/ateliers-plusieurs.webp" width="1366" height="900" alt="Trois fiches cochées" loading="lazy"></figure>
+    <figure class="small"><img src="captures/ateliers-modifier.webp" width="640" height="854" alt="Fenêtre Modifier 3 fiches" loading="lazy"></figure>
+  </div>
   <div class="tip"><b>Régler la liste</b>Les sous-domaines se règlent dans <a href="#reglages">Réglages et sauvegarde</a>.</div>
   <div class="tip"><b>Rattacher à une année</b>Les nouvelles fiches sont rattachées à l’année en cours. Le lien <span class="k">Rattacher ces fiches à une année</span> range d’un coup toutes les fiches affichées.</div>
 </section>
@@ -317,8 +329,21 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
   <figure><img src="captures/journal-export.webp" width="1366" height="666" alt="Export du cahier journal" loading="lazy"><figcaption>L’export du cahier journal.</figcaption></figure>
 </section>
 
+<section id="remplacant">
+  <h2><span class="n">12</span>Cahier pour remplaçant</h2>
+  <p class="intro">Un document prêt à laisser en cas d’absence, fait à partir de ce qui est déjà dans l’application.</p>
+  <figure><img src="captures/remplacant.webp" width="1366" height="1023" alt="Page Cahier pour remplaçant" loading="lazy"></figure>
+  <ol class="steps">
+    <li>Dans Cahiers journaux, touchez <span class="k">Cahier pour remplaçant</span>, ou <span class="k">Pour un remplaçant</span> dans le cahier d’un jour.</li>
+    <li>Choisissez le premier jour et le nombre de jours de classe. Sans cahier préparé, la journée type est imprimée avec les ateliers planifiés.</li>
+    <li>Écrivez vos <b>consignes</b> (contacts, sortie, santé, habitudes, sécurité) : elles sont gardées pour la prochaine fois.</li>
+    <li>Cochez les parties voulues : consignes, emploi du temps, cahiers, ateliers prévus, liste des élèves avec cases de présence, plan de classe. Puis <span class="k">Imprimer ou PDF</span>.</li>
+  </ol>
+  <div class="tip warn"><b>Données des élèves</b>Ce document contient les prénoms et, si vous les écrivez, des informations de santé : donnez-le en main propre. Les fiches PDF ou Word des ateliers sont à imprimer à part.</div>
+</section>
+
 <section id="planification">
-  <h2><span class="n">12</span>Planification de la semaine</h2>
+  <h2><span class="n">13</span>Planification de la semaine</h2>
   <p class="intro">Placez vos ateliers jour par jour et par tranche horaire, pour chaque niveau, puis envoyez tout dans les cahiers journaux.</p>
   <figure><img src="captures/planification.webp" width="1366" height="900" alt="Planification de la semaine : grille jours et tranches horaires" loading="lazy"><figcaption>La semaine du 7 décembre : une étiquette par atelier, avec le niveau et l’encadrement.</figcaption></figure>
   <ol class="steps">
@@ -335,7 +360,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="materiel">
-  <h2><span class="n">13</span>Matériel</h2>
+  <h2><span class="n">14</span>Matériel</h2>
   <p class="intro">Le matériel de la semaine, tiré des fiches des ateliers planifiés, à cocher au fur et à mesure.</p>
   <div class="duo">
     <figure><img src="captures/materiel-atelier.webp" width="1366" height="900" alt="Matériel par atelier" loading="lazy"><figcaption>Vue <b>par atelier</b> : le matériel regroupé par fiche, avec les niveaux et les jours.</figcaption></figure>
@@ -350,7 +375,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="rotations">
-  <h2><span class="n">14</span>Rotations</h2>
+  <h2><span class="n">15</span>Rotations</h2>
   <p class="intro">Un tableau groupes × jours pour les ateliers tournants des trois niveaux.</p>
   <figure><img src="captures/rotations.webp" width="1366" height="900" alt="Rotation d’ateliers : groupes et jours" loading="lazy"></figure>
   <ol class="steps">
@@ -361,7 +386,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="documentation">
-  <h2><span class="n">15</span>Documentation</h2>
+  <h2><span class="n">16</span>Documentation</h2>
   <p class="intro">Vos documents de référence rangés en dossiers : programmes, projets, documents de l’école, liens.</p>
   <figure><img src="captures/documentation.webp" width="1366" height="900" alt="Documentation rangée en dossiers" loading="lazy"></figure>
   <ol class="steps">
@@ -372,7 +397,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="etiquettes">
-  <h2><span class="n">16</span>Élèves et étiquettes</h2>
+  <h2><span class="n">17</span>Élèves et étiquettes</h2>
   <p class="intro">La liste des élèves (avec leur date de naissance) et la fabrication d’étiquettes prénoms à imprimer.</p>
   <h3>Les élèves</h3>
   <figure><img src="captures/etiquettes-eleves.webp" width="1366" height="900" alt="Liste des élèves par niveau" loading="lazy"></figure>
@@ -397,7 +422,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="plan">
-  <h2><span class="n">17</span>Plan de classe</h2>
+  <h2><span class="n">18</span>Plan de classe</h2>
   <p class="intro">Dessinez la classe à l’échelle (en mètres) et placez les élèves, à la souris ou au doigt sur l’iPad.</p>
   <figure><img src="captures/plan.webp" width="1366" height="900" alt="Plan de classe avec tables, coins et élèves" loading="lazy"></figure>
   <ol class="steps">
@@ -411,8 +436,20 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
   <figure class="small"><img src="captures/plan-export.webp" width="1366" height="706" alt="Plan de classe imprimé" loading="lazy"><figcaption>Le plan imprimé, avec la légende des niveaux.</figcaption></figure>
 </section>
 
+<section id="corbeille">
+  <h2><span class="n">19</span>Corbeille</h2>
+  <p class="intro">Ce que vous supprimez reste 30 jours dans la corbeille, avec ses fichiers, avant d’être effacé.</p>
+  <figure><img src="captures/corbeille.webp" width="1366" height="420" alt="Corbeille : éléments à restaurer ou à effacer" loading="lazy"></figure>
+  <ol class="steps">
+    <li>Ouvrez <span class="k">Corbeille</span>, en bas du menu. Elle contient ateliers, cahiers journaux, séquences, planifications, rotations, documents et dossiers, planches, plans de classe, journées types, années scolaires et élèves.</li>
+    <li><span class="k">Restaurer</span> remet l’élément à sa place. Un atelier retrouve aussi sa place dans les cahiers, la planification, les séquences et les rotations.</li>
+    <li><span class="k">Effacer</span> ou <span class="k">Vider la corbeille</span> supprime pour de bon et libère la place dans OneDrive.</li>
+  </ol>
+  <div class="tip"><b>Ce qui n’y passe pas</b>Une ligne supprimée à l’intérieur d’un cahier, d’une séquence ou de l’emploi du temps (un créneau, une séance) n’est pas gardée.</div>
+</section>
+
 <section id="sauvegarde">
-  <h2><span class="n">18</span>OneDrive et sauvegardes</h2>
+  <h2><span class="n">20</span>OneDrive et sauvegardes</h2>
   <p class="intro">Pour retrouver le même travail sur l’ordinateur et sur l’iPad, et ne jamais rien perdre.</p>
   <figure><img src="captures/onedrive.webp" width="1366" height="900" alt="Connexion à OneDrive" loading="lazy"></figure>
   <h3>OneDrive en direct (recommandé)</h3>
@@ -434,7 +471,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="reglages">
-  <h2><span class="n">19</span>Réglages et affichage</h2>
+  <h2><span class="n">21</span>Réglages et affichage</h2>
   <ol class="steps">
     <li><b>Classe</b> : nom, école, enseignante ; niveaux actifs et couleurs ; jours de classe ; listes (domaines, périodes, types d’ateliers) ; liens utiles de l’accueil.</li>
     <li><b>Années scolaires</b> : dates, périodes et <a href="#calendrier">calendrier scolaire</a>.</li>
@@ -452,7 +489,7 @@ footer{margin-top:60px;color:var(--ink-2);font-size:14px;border-top:1px solid va
 </section>
 
 <section id="questions">
-  <h2><span class="n">20</span>Questions fréquentes</h2>
+  <h2><span class="n">22</span>Questions fréquentes</h2>
   <h3>Les données de mes élèves sont-elles sur Internet ?</h3>
   <p>Seulement dans votre propre OneDrive, si vous l’avez connecté. Le site ne contient que l’application.</p>
   <h3>Un jour férié ou une journée pédagogique n’apparaît pas</h3>

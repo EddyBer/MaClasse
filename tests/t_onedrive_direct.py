@@ -172,4 +172,4 @@ async def main():
             check(not [e for e in e1 + e2 if 'Failed to load resource' not in e and 'NotAllowedError' not in e and 'Connexion Microsoft' not in e], 'aucune erreur JavaScript : ' + '; '.join(e1 + e2))
             await b.close()
     finally: s.terminate()
-asyncio.run(main())
+if __name__ == '__main__': asyncio.run(main())

@@ -110,15 +110,20 @@ const DB = {
   open() {
     return new Promise((res, rej) => {
       if (!('indexedDB' in window)) { rej(new Error('IndexedDB indisponible')); return; }
-      const r = indexedDB.open('classe-maternelle', 8);
+      const r = indexedDB.open('classe-maternelle', 9);
       r.onupgradeneeded = () => {
         const d = r.result;
-        for (const s of ['ateliers', 'journaux', 'rotations', 'files', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'materiels']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' });
+        for (const s of ['ateliers', 'journaux', 'rotations', 'files', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'materiels', 'corbeille']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' });
         if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'key' });
       };
-      r.onsuccess = () => { this.db = r.result; res(); };
+      r.onsuccess = () => {
+        this.db = r.result;
+        /* une version plus récente s'ouvre dans un autre onglet : lui laisser la base, puis se recharger */
+        this.db.onversionchange = async () => { try { await flushSaves(); } catch (e) { /* */ } this.db.close(); location.reload(); };
+        res();
+      };
       r.onerror = () => rej(r.error);
-      r.onblocked = () => rej(new Error('Base bloquée'));
+      r.onblocked = () => { main.innerHTML = '<h1>Mise à jour en attente</h1><p style="margin-top:12px;max-width:60ch">Ma classe est ouverte dans un autre onglet avec une version plus ancienne. Fermez les autres onglets : l’application s’ouvrira toute seule.</p>'; };
     });
   },
   req(store, mode, fn) {
@@ -150,7 +155,7 @@ const DB = {
    État de l'application
    ===================================================================== */
 const S = {
-  settings: null, ateliers: [], journaux: [], rotations: [], plannings: [], dossiers: [], documents: [], sequences: [], planches: [], programmations: [], progressions: [], plans: [], materiels: [], eleves: [], etq: null,
+  settings: null, ateliers: [], journaux: [], rotations: [], plannings: [], dossiers: [], documents: [], sequences: [], planches: [], programmations: [], progressions: [], plans: [], materiels: [], corbeille: [], eleves: [], etq: null,
   ui: { af: null, jq: '', rq: '' },
   ctx: {},
   onDlgClose: null,
@@ -763,6 +768,7 @@ routes.ateliers = function viewAteliers() {
   <header class="page-head">
     <h1>Ateliers</h1>
     <div class="actions">
+      <button class="btn quiet" id="lot-on" data-act="lot-on" ${lotEtat().on ? 'hidden' : ''}>Cocher plusieurs fiches</button>
       <button class="btn quiet" data-act="new-blank">Créer une fiche sans fichier</button>
       <button class="btn primary" data-act="pick">${I.plus} Ajouter des fichiers</button>
     </div>
@@ -782,6 +788,7 @@ routes.ateliers = function viewAteliers() {
   </div>
   <div id="af-sous" class="sd-boite"></div>
   <p class="muted" id="af-count" style="margin:-10px 0 14px"></p>
+  <div id="af-lot"></div>
   <div class="grid" id="atelier-grid"></div>`;
   renderAtelierGrid();
   const sousPeindre = sousFiltre($('#af-sous'), () => F.domaine, () => F.sous, (l) => { F.sous = l; renderAtelierGrid(); });
@@ -803,6 +810,7 @@ routes.ateliers = function viewAteliers() {
   main.onclick = (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const act = b.dataset.act;
+    if (act.startsWith('lot-')) { lotClic(act, b); return; }
     if (act === 'af-niv') {
       const all = activeLevels().map((l) => l.code);
       const code = b.dataset.code;
@@ -852,7 +860,8 @@ function filteredAteliers() {
 function tileHTML(a, usage) {
   const u = usage.get(a.id);
   const dom = a.domaine ? esc(a.domaine) : '<span class="todo">Domaine à préciser</span>';
-  return `<button class="tile" data-act="open-atelier" data-id="${a.id}">
+  const L = lotEtat();
+  return `<button class="tile" data-act="${L.on ? 'lot-coche' : 'open-atelier'}" data-id="${a.id}"${L.on ? ` aria-pressed="${L.ids.has(a.id)}"` : ''}>${L.on ? `<span class="lot-c" aria-hidden="true">${I.check}</span>` : ''}
     <div class="thumb">${a.thumb ? `<img src="${a.thumb}" alt="" loading="lazy">` : `<span class="ext">${esc(a.fileId ? (KIND_LABEL[a.fileKind] || 'Fichier') : 'Fiche')}</span>`}</div>
     ${a.favori ? `<span class="star" title="Favori">${I.star}</span>` : ''}
     <div class="tile-body">
@@ -867,6 +876,7 @@ function tileHTML(a, usage) {
 function renderAtelierGrid() {
   const grid = $('#atelier-grid'); if (!grid) return;
   const { list, usage } = filteredAteliers();
+  lotBarre(list);
   const cnt = $('#af-count');
   if (cnt) cnt.innerHTML = S.ateliers.length ? `${plural(list.length, 'fiche', 'fiches')} sur ${S.ateliers.length}${list.length ? ` <button class="add-link" data-act="bulk-annee">Rattacher ces fiches à une année</button>` : ''}` : '';
   if (!S.ateliers.length) {
@@ -1012,7 +1022,7 @@ function openAtelier(id, focusTitle) {
       case 'ad-replace': case 'ad-attach':
         pickFiles(async (files) => { await attachFileToAtelier(a, files[0]); openAtelier(a.id); }, false); break;
       case 'ad-delete':
-        if (confirm(`Supprimer définitivement la fiche « ${a.titre} » et son fichier ?`)) { await deleteAtelier(a); dlg.close(); toast('Fiche supprimée.'); }
+        if (confirm(`Mettre la fiche « ${a.titre} » et son fichier à la corbeille ? Vous pourrez la restaurer pendant 30 jours.`)) { await deleteAtelier(a); dlg.close(); toast('Fiche mise à la corbeille.'); }
         break;
     }
   };
@@ -1029,31 +1039,15 @@ async function attachFileToAtelier(a, file) {
   toast('Fichier enregistré.');
 }
 async function deleteAtelier(a) {
-  if (a.fileId) await dropFile(a.fileId);
-  await DB.del('ateliers', a.id);
-  for (const q of S.sequences) {
-    let changed = false;
-    for (const se of q.seances || []) { const n = (se.ateliers || []).length; se.ateliers = (se.ateliers || []).filter((x) => x.atelierId !== a.id); if (se.ateliers.length !== n) changed = true; }
-    if (changed) await saveNow('sequences', q);
-  }
-  S.ateliers = S.ateliers.filter((x) => x.id !== a.id);
-  for (const j of S.journaux) {
-    let changed = false;
-    for (const c of j.creneaux || []) for (const cell of Object.values(c.cells || {})) {
-      if ((cell.ateliers || []).includes(a.id)) { cell.ateliers = cell.ateliers.filter((x) => x !== a.id); changed = true; }
-    }
-    if (changed) await saveNow('journaux', j);
-  }
-  for (const pl of S.plannings) {
-    let changed = false;
-    for (const k of Object.keys(pl.cells || {})) { const before = pl.cells[k].length; pl.cells[k] = pl.cells[k].filter((x) => x.atelierId !== a.id); if (pl.cells[k].length !== before) changed = true; }
-    if (changed) await saveNow('plannings', pl);
-  }
-  for (const r of S.rotations) {
-    let changed = false;
-    for (const cell of Object.values(r.cells || {})) if (cell.atelierId === a.id) { cell.atelierId = null; changed = true; }
-    if (changed) await saveNow('rotations', r);
-  }
+  await flushSaves(); const refs = []; const touches = [];
+  const retirer = (st, o, avant) => { if (refs.length !== avant) touches.push([st, o]); };
+  for (const q of S.sequences) { const n = refs.length; for (const se of q.seances || []) se.ateliers = (se.ateliers || []).filter((x) => { if (x.atelierId !== a.id) return true; refs.push({ k: 'seq', id: q.id, s: se.id, en: x }); return false; }); retirer('sequences', q, n); }
+  for (const j of S.journaux) { const n = refs.length; for (const c of j.creneaux || []) for (const [k, cell] of Object.entries(c.cells || {})) if ((cell.ateliers || []).includes(a.id)) { refs.push({ k: 'jr', id: j.id, c: c.id, n: k, a: a.id }); cell.ateliers = cell.ateliers.filter((x) => x !== a.id); } retirer('journaux', j, n); }
+  for (const pl of S.plannings) { const n = refs.length; for (const k of Object.keys(pl.cells || {})) pl.cells[k] = pl.cells[k].filter((x) => { if (x.atelierId !== a.id) return true; refs.push({ k: 'pl', id: pl.id, c: k, en: x }); return false; }); retirer('plannings', pl, n); }
+  for (const r of S.rotations) { const n = refs.length; for (const [k, cell] of Object.entries(r.cells || {})) if (cell.atelierId === a.id) { refs.push({ k: 'rot', id: r.id, c: k, a: a.id }); cell.atelierId = null; } retirer('rotations', r, n); }
+  await corbeilleMettre({ type: 'Atelier', titre: a.titre, objets: [{ st: 'ateliers', o: a }], refs });
+  S.ateliers = S.ateliers.filter((x) => x.id !== a.id); await DB.del('ateliers', a.id);
+  for (const [st, o] of touches) await saveNow(st, o);
 }
 
 /* =====================================================================
@@ -1208,6 +1202,7 @@ routes.journaux = function viewJournaux(id) {
     <h1>Cahiers journaux</h1>
     <div class="actions">
       <button class="btn quiet" data-act="j-import">Importer un PDF ou un Word</button>
+      <a class="btn quiet" href="#remplacant">Cahier pour remplaçant</a>
       <button class="btn primary" data-act="j-new">${I.plus} Nouveau cahier journal</button>
     </div>
   </header>
@@ -1319,6 +1314,7 @@ function renderJournalEditor(j) {
            <input class="ed-theme" data-jf="titre" value="${esc(j.titre || '')}" placeholder="Thème, projet ou événement du jour (facultatif)" aria-label="Thème du jour">`}
     </div>
     <div class="actions">
+      ${j.estModele ? '' : `<a class="btn" href="#remplacant/${esc(j.date)}" title="Un document à laisser en cas d’absence">Pour un remplaçant</a>`}
       ${j.estModele || isFile ? '' : `<a class="btn primary" href="#journee/${esc(j.date)}" title="Le cahier du jour en grand, avec le créneau en cours mis en avant">Mode journée</a>`}
       ${j.estModele ? '' : `<button class="btn" data-act="j-dup">${I.copy} Dupliquer</button>`}
       ${isFile
@@ -1415,7 +1411,7 @@ function renderJournalEditor(j) {
       }, false); break;
       case 'j-dropday':
         if (confirm(`Supprimer la journée type du ${JOURS_NOMS[j.jourSemaine]} ? Les prochains cahiers de ce jour partiront de la journée type commune.`)) {
-          await flushSaves(); await DB.del('journaux', j.id); S.journaux = S.journaux.filter((x) => x !== j);
+          await flushSaves(); await corbeilleMettre({ type: 'Journée type', titre: modelLabel(j), objets: [{ st: 'journaux', o: j }] }); await DB.del('journaux', j.id); S.journaux = S.journaux.filter((x) => x !== j);
           location.hash = '#edt';
         }
         break;
@@ -1431,12 +1427,12 @@ function renderJournalEditor(j) {
         if (confirm('Remplacer la journée type actuelle par la journée type proposée au départ ?')) { j.creneaux = defaultCreneaux(); await saveNow('journaux', j); renderJournalEditor(j); }
         break;
       case 'j-del':
-        if (confirm(`Supprimer le cahier journal du ${fmtLong(j.date).toLowerCase()} ?`)) {
+        if (confirm(`Mettre le cahier journal du ${fmtLong(j.date).toLowerCase()} à la corbeille ? Vous pourrez le restaurer pendant 30 jours.`)) {
           await flushSaves();
-          if (j.fileId) await dropFile(j.fileId);
+          await corbeilleMettre({ type: 'Cahier journal', titre: [fmtLong(j.date), j.titre].filter(Boolean).join(' · '), objets: [{ st: 'journaux', o: j }] });
           await DB.del('journaux', j.id);
           S.journaux = S.journaux.filter((x) => x !== j);
-          toast('Cahier journal supprimé.');
+          toast('Cahier journal mis à la corbeille.');
           S.ctx.journal = null;
           if (location.hash === '#journaux') routes.journaux(null); else location.hash = '#journaux';
         }
@@ -1833,8 +1829,8 @@ function renderRotationEditor(r) {
       }
       case 'rot-print': await flushSaves(); printHTML(rotationDocHTML(r)); break;
       case 'rot-del':
-        if (confirm('Supprimer cette rotation ?')) {
-          await DB.del('rotations', r.id); S.rotations = S.rotations.filter((x) => x !== r); S.ctx.rotation = null;
+        if (confirm('Mettre cette rotation à la corbeille ? Vous pourrez la restaurer pendant 30 jours.')) {
+          await flushSaves(); await corbeilleMettre({ type: 'Rotation', titre: r.titre || r.nom || 'Rotation d’ateliers', objets: [{ st: 'rotations', o: r }] }); await DB.del('rotations', r.id); S.rotations = S.rotations.filter((x) => x !== r); S.ctx.rotation = null;
           if (location.hash === '#rotations') routes.rotations(null); else location.hash = '#rotations';
         }
         break;
@@ -2006,7 +2002,7 @@ async function backupZip(avecFichiers) {
   const JSZip = await getZip();
   const zip = new JSZip();
   const files = avecFichiers ? await DB.all('files') : [];
-  const data = { app: 'classe-maternelle', version: 5, exportedAt: new Date().toISOString(), settings: S.settings, ateliers: S.ateliers, journaux: S.journaux, rotations: S.rotations, plannings: S.plannings, dossiers: S.dossiers, documents: S.documents, sequences: S.sequences, planches: S.planches, programmations: S.programmations, progressions: S.progressions, plans: S.plans, materiels: S.materiels, eleves: S.eleves, etiquettes: S.etq, files: files.map((f) => ({ id: f.id, name: f.name, type: f.type })), sansFichiers: !avecFichiers };
+  const data = { app: 'classe-maternelle', version: 5, exportedAt: new Date().toISOString(), settings: S.settings, ateliers: S.ateliers, journaux: S.journaux, rotations: S.rotations, plannings: S.plannings, dossiers: S.dossiers, documents: S.documents, sequences: S.sequences, planches: S.planches, programmations: S.programmations, progressions: S.progressions, plans: S.plans, materiels: S.materiels, corbeille: S.corbeille, eleves: S.eleves, etiquettes: S.etq, files: files.map((f) => ({ id: f.id, name: f.name, type: f.type })), sansFichiers: !avecFichiers };
   zip.file('donnees.json', JSON.stringify(data));
   for (const f of files) zip.file('fichiers/' + f.id, f.blob);
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
@@ -2069,7 +2065,7 @@ async function importBackup(file) {
     if (!mode) return;
     await flushSaves();
     toast('Restauration en cours…', true);
-    if (mode === 'remplacer') { for (const st of ['ateliers', 'journaux', 'rotations', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'materiels', 'files']) await DB.clear(st); Disk.paths.clear(); }
+    if (mode === 'remplacer') { for (const st of ['ateliers', 'journaux', 'rotations', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'materiels', 'corbeille', 'files']) await DB.clear(st); Disk.paths.clear(); }
     for (const fm of data.files || []) {
       const zf = zip.file('fichiers/' + fm.id);
       if (zf) { const b = await zf.async('blob'); await DB.put('files', { id: fm.id, name: fm.name, type: fm.type, blob: new Blob([b], { type: fm.type || '' }) }); }
@@ -2087,6 +2083,7 @@ async function importBackup(file) {
     for (const x of data.progressions || []) await DB.put('progressions', x);
     for (const x of data.plans || []) await DB.put('plans', x);
     for (const x of data.materiels || []) await DB.put('materiels', x);
+    for (const x of data.corbeille || []) await DB.put('corbeille', x);
     if (Array.isArray(data.eleves)) {
       const list = mode === 'remplacer' ? data.eleves : [...S.eleves, ...data.eleves.filter((e) => !S.eleves.some((x) => x.id === e.id))];
       await DB.put('meta', { key: 'eleves', list });
@@ -2104,7 +2101,7 @@ async function importBackup(file) {
 async function wipeAll() {
   const v = prompt('Pour tout effacer définitivement, tapez EFFACER en majuscules.');
   if (v !== 'EFFACER') { if (v !== null) toast('Rien n’a été effacé.'); return; }
-  for (const st of ['ateliers', 'journaux', 'rotations', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'materiels', 'files', 'meta']) await DB.clear(st);
+  for (const st of ['ateliers', 'journaux', 'rotations', 'plannings', 'dossiers', 'documents', 'sequences', 'planches', 'programmations', 'progressions', 'plans', 'materiels', 'corbeille', 'files', 'meta']) await DB.clear(st);
   await Disk.load(); updateDiskBadge();
   S.settings = DEFAULT_SETTINGS();
   await saveSettings(true);
@@ -2202,6 +2199,7 @@ async function loadAll() {
   S.progressions = await DB.all('progressions');
   S.plans = await DB.all('plans');
   S.materiels = await DB.all('materiels');
+  S.corbeille = await DB.all('corbeille');
   S.journaux = await DB.all('journaux');
   S.rotations = await DB.all('rotations');
   for (const r of S.rotations) {
@@ -2234,7 +2232,7 @@ async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   Graph.load();
   let gRes = null; try { gRes = await Graph.handleRedirect(); } catch (e) { console.error(e); }
-  await Disk.load();
+  await Disk.load(); try { await corbeillePurger(); } catch (e) { console.warn(e); } majCorbeille();
   applyBrand();
   applyTheme();
   updateDiskBadge();
@@ -2769,7 +2767,7 @@ async function etqClick(e) {
     case 'sel-all': S.eleves.forEach((x) => (x.sel = true)); saveEleves(); renderEtqPanel(); schedulePreview(); break;
     case 'sel-none': S.eleves.forEach((x) => (x.sel = false)); saveEleves(); renderEtqPanel(); schedulePreview(); break;
     case 'sel-lvl': S.eleves.forEach((x) => (x.sel = x.niveau === b.dataset.code)); saveEleves(); renderEtqPanel(); schedulePreview(); break;
-    case 'el-del': if (el && confirm(`Retirer ${el.prenom} de la liste ?`)) { S.eleves = S.eleves.filter((x) => x !== el); saveEleves(); renderEtqPanel(); schedulePreview(); } break;
+    case 'el-del': if (el && confirm(`Retirer ${el.prenom} de la liste ? Vous pourrez le restaurer depuis la corbeille pendant 30 jours.`)) { await corbeilleMettre({ type: 'Élève', titre: [el.prenom, el.nom].filter(Boolean).join(' '), objets: [{ st: 'eleves', o: el }] }); S.eleves = S.eleves.filter((x) => x !== el); saveEleves(); renderEtqPanel(); schedulePreview(); } break;
     case 'el-photo': {
       if (!el) return;
       let action = 'remplacer';
@@ -2926,6 +2924,7 @@ async function anneesClick(b) {
     const n = S.ateliers.filter((x) => (x.annees || []).includes(id)).length;
     const prg = S.programmations.filter((p) => p.anneeId === id);
     if (!confirm(`Supprimer l’année ${a.nom} ?${n ? ` ${plural(n, 'atelier y est rattaché', 'ateliers y sont rattachés')} : ils seront simplement détachés de cette année, pas supprimés.` : ''}${prg.length || S.progressions.some((x) => x.anneeId === id) ? ' Sa programmation et ses progressions seront supprimées.' : ''}`)) return;
+    await corbeilleMettre({ type: 'Année scolaire', titre: a.nom, objets: [{ st: 'annees', o: a }, ...prg.map((o) => ({ st: 'programmations', o })), ...S.progressions.filter((x) => x.anneeId === id).map((o) => ({ st: 'progressions', o }))], refs: S.ateliers.filter((x) => (x.annees || []).includes(id)).map((x) => ({ k: 'an', id: x.id, an: id })) });
     for (const p of prg) await DB.del('programmations', p.id);
     S.programmations = S.programmations.filter((p) => p.anneeId !== id);
     for (const p of S.progressions.filter((x) => x.anneeId === id)) await DB.del('progressions', p.id);
@@ -3190,8 +3189,8 @@ function renderPlanEditor(p) {
         toast(`Planification copiée sur la semaine du ${fmtDM(l)}.`); location.hash = '#planification/' + n.id; break;
       }
       case 'pl-del':
-        if (confirm(`Supprimer la planification de la semaine du ${fmtDM(p.lundi)} ?`)) {
-          await flushSaves(); await DB.del('plannings', p.id); S.plannings = S.plannings.filter((x) => x !== p); S.ctx.planning = null;
+        if (confirm(`Mettre la planification de la semaine du ${fmtDM(p.lundi)} à la corbeille ? Vous pourrez la restaurer pendant 30 jours.`)) {
+          await flushSaves(); await corbeilleMettre({ type: 'Planification', titre: `Semaine du ${fmtDM(p.lundi)}${p.titre ? ' · ' + p.titre : ''}`, objets: [{ st: 'plannings', o: p }] }); await DB.del('plannings', p.id); S.plannings = S.plannings.filter((x) => x !== p); S.ctx.planning = null;
           if (location.hash === '#planification') routes.planification(null); else location.hash = '#planification';
         }
         break;
@@ -3442,6 +3441,7 @@ function diskParts(fileId) {
   }
   const doc = (S.documents || []).find((x) => x.fileId === fileId);
   if (doc) return ['Documentation', ...dossierChain(doc.dossierId).map((f) => cleanName(f.nom)), cleanName(doc.titre) + extOf(doc.fileName, doc.fileKind)];
+  for (const e of S.corbeille) for (const { o } of e.objets) if (o.fileId === fileId) return ['Corbeille', cleanName(o.titre || o.date) + extOf(o.fileName, o.fileKind)];
   return null;
 }
 function uniquePath(parts, used, id) {
@@ -3617,7 +3617,7 @@ async function diskClick(b) {
    JSON ; un index résume l'état. Permet de tout retrouver sur un autre
    ordinateur, et de travailler sur deux ordinateurs reliés au même dossier.
    ===================================================================== */
-const DATA_STORES = ['ateliers', 'journaux', 'rotations', 'plannings', 'sequences', 'dossiers', 'documents', 'planches', 'programmations', 'progressions', 'plans', 'materiels'];
+const DATA_STORES = ['ateliers', 'journaux', 'rotations', 'plannings', 'sequences', 'dossiers', 'documents', 'planches', 'programmations', 'progressions', 'plans', 'materiels', 'corbeille'];
 const DATA_DIR = 'Données (ne pas modifier)';
 const LISEZ_MOI = `Ce dossier contient toutes les données de l’application « Ma classe » : cahiers journaux, séquences, planifications, ateliers, documentation, élèves et réglages.
 
@@ -3951,6 +3951,8 @@ function dataSyncSoon(delay = 2500) {
   clearTimeout(dataSyncTimer); dataSyncTimer = setTimeout(() => dataSync(), delay);
 }
 
+const idxDe = (idx, k) => (k.startsWith('corbeille/') ? (idx.corbeille = idx.corbeille || {}) : idx.items);
+const idxTous = (idx) => ({ ...idx.items, ...(idx.corbeille || {}) });
 async function applyRemote(k, R) {
   const [st, id] = k.split('/');
   if (st === 'classe') {
@@ -3967,12 +3969,12 @@ async function applyDelete(k, L) {
   const [st, id] = k.split('/');
   await DB.del(st, id);
   S[st] = S[st].filter((x) => x.id !== id);
-  if (L && L.fileId) { await _dbDel('files', L.fileId); Disk.paths.delete(L.fileId); }
+  for (const f of L ? [L.fileId, ...(L.fichiers || [])].filter(Boolean) : []) if (!fichierUtilise(f)) { await _dbDel('files', f); Disk.paths.delete(f); }
 }
 async function restoreMissingFiles(idx) {
   const have = new Set(await DB.keys('files'));
   let n = 0;
-  for (const st of ['ateliers', 'journaux', 'documents']) for (const it of S[st]) {
+  for (const it of [...S.ateliers, ...S.journaux, ...S.documents, ...S.corbeille.flatMap((e) => e.objets.map((x) => x.o))]) {
     if (!it.fileId || have.has(it.fileId)) continue;
     const info = (idx.fichiers || {})[it.fileId]; if (!info || !info.path) continue;
     try {
@@ -3993,7 +3995,7 @@ async function dataPull(idx, mode = 'fusion') {
     const tomb = Disk.meta.suppressions || {};
     const seen = Disk.meta.synced || (Disk.meta.synced = {});   /* empreinte de chaque élément au dernier échange */
     const conflits = [];
-    for (const [k, m] of Object.entries(idx.items)) {
+    for (const [k, m] of Object.entries(idxTous(idx))) {
       const L = items.get(k);
       const lh = L ? fnv(JSON.stringify(L)) : null;
       if (L && lh === m.h) { seen[k] = m.h; continue; }
@@ -4025,11 +4027,11 @@ async function dataPull(idx, mode = 'fusion') {
         : `${conflits.length} éléments ont été modifiés sur deux appareils en même temps. Les versions les plus anciennes sont gardées à côté, marquées « (autre version) », quand c’est possible.`);
     }
     for (const [k, t] of Object.entries(idx.suppressions || {})) {
-      if (k.startsWith('classe/') || idx.items[k]) continue;
+      if (k.startsWith('classe/') || idxDe(idx, k)[k]) continue;
       const L = items.get(k);
       if (L && uOf(L) <= t) { await applyDelete(k, L); n++; }
     }
-    if (mode === 'dossier') for (const [k, L] of items) if (!k.startsWith('classe/') && !idx.items[k]) { await applyDelete(k, L); n++; }
+    if (mode === 'dossier') for (const [k, L] of items) if (!k.startsWith('classe/') && !idxDe(idx, k)[k]) { await applyDelete(k, L); n++; }
     n += await restoreMissingFiles(idx);
   } finally { Sync.applying = false; }
   return n;
@@ -4043,19 +4045,19 @@ async function dataPush(idx, authoritative = false) {
   const tasks = [];
   for (const [k, it] of items) {
     const js = JSON.stringify(it); const h = fnv(js);
-    if (idx.items[k] && idx.items[k].h === h) { seen[k] = h; continue; }
+    const M = idxDe(idx, k); if (M[k] && M[k].h === h) { seen[k] = h; continue; }
     tasks.push(async () => {
       await Disk.write(`${DATA_DIR}/${k}.json`, new Blob([js], { type: 'application/json' }));
-      idx.items[k] = { h, u: uOf(it) }; seen[k] = h; n++;
+      M[k] = { h, u: uOf(it) }; seen[k] = h; n++;
     });
   }
   await pool(tasks, syncParallel());
   for (const [k, t] of Object.entries(Disk.meta.suppressions || {})) {
     if (items.has(k)) continue;
-    if (idx.items[k]) { await removeQuiet(`${DATA_DIR}/${k}.json`); delete idx.items[k]; n++; }
+    const M = idxDe(idx, k); if (M[k]) { await removeQuiet(`${DATA_DIR}/${k}.json`); delete M[k]; n++; }
     idx.suppressions[k] = Math.max(idx.suppressions[k] || 0, t);
   }
-  if (authoritative) for (const k of Object.keys(idx.items)) if (!items.has(k)) { await removeQuiet(`${DATA_DIR}/${k}.json`); delete idx.items[k]; idx.suppressions[k] = Date.now(); n++; }
+  if (authoritative) for (const k of Object.keys(idxTous(idx))) if (!items.has(k)) { await removeQuiet(`${DATA_DIR}/${k}.json`); delete idxDe(idx, k)[k]; idx.suppressions[k] = Date.now(); n++; }
   const fich = {}; for (const [id, p] of Disk.paths) fich[id] = { path: p };
   const fichChanged = JSON.stringify(fich) !== JSON.stringify(idx.fichiers || {});
   idx.fichiers = fich;
@@ -4064,7 +4066,7 @@ async function dataPush(idx, authoritative = false) {
     const r = await Disk.write(`${DATA_DIR}/index.json`, new Blob([JSON.stringify(idx)], { type: 'application/json' }));
     if (Disk.isGraph()) { Sync.idx = clone(idx); Sync.idxTag = r && r.eTag; Sync.idxBase = Disk.meta.handle.path; }
   }
-  for (const k of Object.keys(seen)) if (!items.has(k) && !idx.items[k]) delete seen[k];
+  for (const k of Object.keys(seen)) if (!items.has(k) && !idxDe(idx, k)[k]) delete seen[k];
   Disk.meta.suppressions = {};
   return n;
 }
@@ -4127,7 +4129,7 @@ async function dataSync({ mode = 'fusion', verbose = false } = {}) {
     await Disk.saveMeta();
     setTimeout(() => autoBackup(), 4000);
     if (pulled) {
-      S.ui.af = null; applyBrand(); applyTheme();
+      S.ui.af = null; applyBrand(); applyTheme(); majCorbeille();
       if (!dlg.open && !dlg2.open && !S.ui.plBusy) route();
       toast(`${plural(pulled, 'élément récupéré', 'éléments récupérés')} depuis le dossier « ${Disk.meta.nom} ».`);
     } else if (verbose) toast(`Données enregistrées dans « ${Disk.meta.nom} ».`);
@@ -4290,12 +4292,13 @@ async function deleteFolder(f) {
   const docs = S.documents.filter((d) => ids.includes(d.dossierId));
   const nSub = ids.length - 1;
   const what = [docs.length ? plural(docs.length, 'document', 'documents') : '', nSub ? plural(nSub, 'sous-dossier', 'sous-dossiers') : ''].filter(Boolean).join(' et ');
-  if (!confirm(`Supprimer le dossier « ${f.nom} »${what ? ` et son contenu (${what})` : ''} ? Cette action est définitive.`)) return;
-  for (const d of docs) { if (d.fileId) await dropFile(d.fileId); await DB.del('documents', d.id); }
+  if (!confirm(`Mettre le dossier « ${f.nom} »${what ? ` et son contenu (${what})` : ''} à la corbeille ? Vous pourrez le restaurer pendant 30 jours.`)) return;
+  await corbeilleMettre({ type: 'Dossier', titre: f.nom + (what ? ` (${what})` : ''), objets: [...S.dossiers.filter((x) => ids.includes(x.id)).map((o) => ({ st: 'dossiers', o })), ...docs.map((o) => ({ st: 'documents', o }))] });
+  for (const d of docs) await DB.del('documents', d.id);
   for (const id of ids) await DB.del('dossiers', id);
   S.documents = S.documents.filter((d) => !ids.includes(d.dossierId));
   S.dossiers = S.dossiers.filter((x) => !ids.includes(x.id));
-  toast('Dossier supprimé.');
+  toast('Dossier mis à la corbeille.');
   location.hash = f.parentId ? '#documentation/' + f.parentId : '#documentation';
 }
 async function importDocuments(files, dossierId) {
@@ -4390,9 +4393,9 @@ function openDocument(id) {
         await saveNow('documents', d); if (old) await dropFile(old); diskSyncSoon(); openDocument(d.id); toast('Fichier remplacé.');
       }, false, ''); break;
       case 'dd-del':
-        if (confirm(`Supprimer « ${d.titre} » ?`)) {
-          await flushSaves(); if (d.fileId) await dropFile(d.fileId); await DB.del('documents', d.id);
-          S.documents = S.documents.filter((x) => x !== d); dlg.close(); toast('Document supprimé.');
+        if (confirm(`Mettre « ${d.titre} » à la corbeille ? Vous pourrez le restaurer pendant 30 jours.`)) {
+          await flushSaves(); await corbeilleMettre({ type: 'Document', titre: d.titre, objets: [{ st: 'documents', o: d }] }); await DB.del('documents', d.id);
+          S.documents = S.documents.filter((x) => x !== d); dlg.close(); toast('Document mis à la corbeille.');
         }
         break;
     }
@@ -4635,8 +4638,8 @@ function renderSeqEditor(q) {
         await DB.put('sequences', c); S.sequences.push(c); toast('Séquence dupliquée.'); location.hash = '#sequences/' + c.id; break;
       }
       case 'sq-del':
-        if (confirm(`Supprimer la séquence « ${q.titre} » ? Les ateliers restent dans la bibliothèque.`)) {
-          await flushSaves(); await DB.del('sequences', q.id); S.sequences = S.sequences.filter((x) => x !== q); S.ctx.sequence = null;
+        if (confirm(`Mettre la séquence « ${q.titre} » à la corbeille ? Les ateliers restent dans la bibliothèque. Vous pourrez la restaurer pendant 30 jours.`)) {
+          await flushSaves(); await corbeilleMettre({ type: 'Séquence', titre: q.titre, objets: [{ st: 'sequences', o: q }], refs: S.programmations.flatMap((p) => Object.entries(p.cells || {}).filter(([, c]) => (c.seqs || []).includes(q.id)).map(([c]) => ({ k: 'prg', id: p.id, c, q: q.id }))) }); await DB.del('sequences', q.id); S.sequences = S.sequences.filter((x) => x !== q); S.ctx.sequence = null;
           for (const pr of S.programmations) { let ch = false; for (const c of Object.values(pr.cells || {})) if ((c.seqs || []).includes(q.id)) { c.seqs = c.seqs.filter((x) => x !== q.id); ch = true; } if (ch) await saveNow('programmations', pr); }
           if (location.hash === '#sequences') routes.sequences(null); else location.hash = '#sequences';
         }
@@ -4773,10 +4776,10 @@ async function plancheClick(b) {
     case 'pc-rename': if (pl) nameDialog('Renommer la planche', pl.nom, 'Nom de la planche', async (nom) => { pl.nom = nom; await saveNow('planches', pl); renderEtqPanel(); renderPlancheThumbs(); schedulePreview(); }); return true;
     case 'pc-dup': if (pl) { const c = { ...JSON.parse(JSON.stringify(pl)), id: uid(), nom: pl.nom + ' (copie)', createdAt: Date.now(), updatedAt: Date.now() }; await DB.put('planches', c); S.planches.push(c); renderEtqPanel(); renderPlancheThumbs(); toast('Planche dupliquée.'); } return true;
     case 'pc-del':
-      if (pl && confirm(`Supprimer la planche « ${pl.nom} » ? Les élèves et leurs photos ne sont pas supprimés.`)) {
-        await DB.del('planches', pl.id); S.planches = S.planches.filter((x) => x !== pl);
+      if (pl && confirm(`Mettre la planche « ${pl.nom} » à la corbeille ? Les élèves et leurs photos ne sont pas supprimés. Vous pourrez la restaurer pendant 30 jours.`)) {
+        await corbeilleMettre({ type: 'Planche d’étiquettes', titre: pl.nom, objets: [{ st: 'planches', o: pl }] }); await DB.del('planches', pl.id); S.planches = S.planches.filter((x) => x !== pl);
         if (S.ui.plancheId === pl.id) S.ui.plancheId = null;
-        renderEtqPanel(); renderPlancheThumbs(); schedulePreview(); toast('Planche supprimée.');
+        renderEtqPanel(); renderPlancheThumbs(); schedulePreview(); toast('Planche mise à la corbeille.');
       }
       return true;
   }
@@ -6265,8 +6268,8 @@ function plBind(p) {
       case 'pl-new': plCreate(); break;
       case 'pl-dup': plCreate(p); toast('Plan dupliqué.'); break;
       case 'pl-del':
-        if (!confirm(`Supprimer le plan « ${p.nom} » ?`)) break;
-        S.plans = S.plans.filter((x) => x !== p); await DB.del('plans', p.id); S.ui.planId = null; location.hash = '#plan'; routes.plan(); break;
+        if (!confirm(`Mettre le plan « ${p.nom} » à la corbeille ? Vous pourrez le restaurer pendant 30 jours.`)) break;
+        await flushSaves(); await corbeilleMettre({ type: 'Plan de classe', titre: p.nom, objets: [{ st: 'plans', o: p }] }); S.plans = S.plans.filter((x) => x !== p); await DB.del('plans', p.id); S.ui.planId = null; location.hash = '#plan'; routes.plan(); break;
       case 'pl-pdf': await flushSaves(); printHTML(plPrintHTML(p)); break;
       case 'pl-undo': {
         const u = S.ui.plUndo && S.ui.plUndo.id === p.id && S.ui.plUndo.stack.pop();
@@ -7072,15 +7075,17 @@ async function edtFuseAll(oui) {
   routes.edt();
 }
 /* impression : réduit la grille juste ce qu'il faut pour tenir sur une page A4 en paysage */
-function edtPrint() {
+function edtPrintHTML() {
   const W = 1000, H = 660; const root = $('#print-root');
   const html = `<div class="pr edt-pr">${prHead('Emploi du temps', anneeCourante() ? anneeCourante().nom : '')}${edtGridHTML(true)}</div>`;
   root.innerHTML = html; root.style.cssText = 'display:block;position:absolute;left:0;top:0;visibility:hidden';
   const el = $('.edt-pr', root); let z = 1;
   for (; z > 0.5; z -= 0.02) { el.style.width = W / z + 'px'; if (el.getBoundingClientRect().height * z <= H) break; }
   root.style.cssText = '';
-  printHTML(html.replace('class="pr edt-pr"', `class="pr edt-pr" style="width:${(W / z).toFixed(0)}px;zoom:${z.toFixed(2)}"`));
+  root.innerHTML = '';
+  return html.replace('class="pr edt-pr"', `class="pr edt-pr" style="width:${(W / z).toFixed(0)}px;zoom:${z.toFixed(2)}"`);
 }
+const edtPrint = () => printHTML(edtPrintHTML());
 routes.edt = function viewEdt() {
   const v = edtVolumes(); const { blocs } = edtLayout(); const fus = blocs.some((b) => b.days.length > 1);
   main.innerHTML = `
@@ -7102,8 +7107,220 @@ routes.edt = function viewEdt() {
       toast(`Le ${JOURS_NOMS[wd]} a maintenant sa propre journée type.`); location.hash = '#journaux/' + m.id;
     } else if (act === 'edt-drop') {
       const m = dayModel(wd); if (!m || !confirm(`Supprimer la journée type du ${JOURS_NOMS[wd]} ? Ce jour suivra de nouveau la journée type commune.`)) return;
-      await flushSaves(); await DB.del('journaux', m.id); S.journaux = S.journaux.filter((x) => x !== m); routes.edt();
+      await flushSaves(); await corbeilleMettre({ type: 'Journée type', titre: modelLabel(m), objets: [{ st: 'journaux', o: m }] }); await DB.del('journaux', m.id); S.journaux = S.journaux.filter((x) => x !== m); routes.edt();
     } else if (act === 'edt-print') edtPrint();
+  };
+};
+
+/* =====================================================================
+   Corbeille : ce qui est supprimé y reste 30 jours, avec ses fichiers (rangés dans « Corbeille » du dossier de stockage)
+   entrée = { id, type, titre, objets: [{ st, o }], refs, fichiers, supprimeLe }
+   ===================================================================== */
+const CORB_JOURS = 30;
+const fichierUtilise = (id, sauf) => [S.ateliers, S.journaux, S.documents].some((l) => l.some((x) => x.fileId === id)) || S.corbeille.some((e) => e !== sauf && (e.fichiers || []).includes(id));
+async function corbeilleMettre({ type, titre, objets, refs = [] }) {
+  const e = { id: uid(), type, titre: titre || 'Sans titre', objets: JSON.parse(JSON.stringify(objets)), refs, fichiers: objets.map((x) => x.o.fileId).filter(Boolean), supprimeLe: Date.now(), updatedAt: Date.now() };
+  await DB.put('corbeille', e); S.corbeille.push(e); diskSyncSoon(); majCorbeille();
+  return e;
+}
+async function corbeilleEffacer(e) {
+  S.corbeille = S.corbeille.filter((x) => x !== e); await DB.del('corbeille', e.id);
+  for (const f of e.fichiers || []) if (!fichierUtilise(f)) await dropFile(f);
+  majCorbeille();
+}
+async function corbeillePurger() {
+  const limite = Date.now() - CORB_JOURS * 864e5;
+  for (const e of S.corbeille.filter((x) => x.supprimeLe < limite)) await corbeilleEffacer(e);
+}
+/* remet un élément à sa place ; rend un message si ce n'est pas possible */
+async function corbeilleRestaurer(e) {
+  for (const { st, o } of e.objets) {
+    if (st === 'journaux' && o.estModele && o.jourSemaine && dayModel(o.jourSemaine)) return `Le ${JOURS_NOMS[o.jourSemaine]} a déjà une journée type. Supprimez-la d’abord pour retrouver celle-ci.`;
+    if (st === 'plannings' && planOfWeek(o.lundi)) return 'Cette semaine a déjà une planification. Supprimez-la d’abord pour retrouver celle-ci.';
+    if (st === 'programmations' && S.programmations.some((x) => x.anneeId === o.anneeId)) return 'Cette année a déjà une programmation.';
+  }
+  let elv = false, reg = false;
+  for (const { st, o: src } of e.objets) {
+    const o = JSON.parse(JSON.stringify(src));
+    if (st === 'eleves') { if (!S.eleves.some((x) => x.id === o.id)) { S.eleves.push(o); elv = true; } continue; }
+    if (st === 'annees') { if (!S.settings.annees.some((x) => x.id === o.id)) { S.settings.annees.push(o); reg = true; } continue; }
+    if (S[st].some((x) => x.id === o.id)) continue;
+    if (st === 'journaux' && !o.estModele && journalOn(o.date)) o.titre = `${o.titre || ''} (restauré)`.trim();
+    const dossierLa = (id) => S.dossiers.some((x) => x.id === id) || e.objets.some((x) => x.st === 'dossiers' && x.o.id === id);
+    if (st === 'documents' && o.dossierId && !dossierLa(o.dossierId)) o.dossierId = null;
+    if (st === 'dossiers' && o.parentId && !dossierLa(o.parentId)) o.parentId = null;
+    S[st].push(o); await saveNow(st, o);
+  }
+  if (elv) await saveEleves(); if (reg) await saveSettings(true);
+  /* remet les liens retirés au moment de la suppression, là où c'est encore possible */
+  const touches = new Map(); const note = (st, o) => touches.set(st + o.id, [st, o]); const par = (st, id) => S[st].find((x) => x.id === id);
+  for (const r of e.refs || []) {
+    if (r.k === 'seq') { const q = par('sequences', r.id); const s = q && (q.seances || []).find((x) => x.id === r.s); if (s && !(s.ateliers || []).some((x) => x.id === r.en.id)) { s.ateliers = [...(s.ateliers || []), r.en]; note('sequences', q); } }
+    else if (r.k === 'jr') { const j = par('journaux', r.id); const c = j && (j.creneaux || []).find((x) => x.id === r.c); const cell = c && (c.cells || {})[r.n]; if (cell && !(cell.ateliers || []).includes(r.a)) { cell.ateliers = [...(cell.ateliers || []), r.a]; note('journaux', j); } }
+    else if (r.k === 'pl') { const p = par('plannings', r.id); if (p && !((p.cells || {})[r.c] || []).some((x) => x.id === r.en.id)) { (p.cells[r.c] = p.cells[r.c] || []).push(r.en); note('plannings', p); } }
+    else if (r.k === 'rot') { const t = par('rotations', r.id); const c = t && (t.cells || {})[r.c]; if (c && !c.atelierId) { c.atelierId = r.a; note('rotations', t); } }
+    else if (r.k === 'prg') { const p = par('programmations', r.id); const c = p && (p.cells || {})[r.c]; if (c && !(c.seqs || []).includes(r.q)) { c.seqs = [...(c.seqs || []), r.q]; note('programmations', p); } }
+    else if (r.k === 'an') { const a = par('ateliers', r.id); if (a && !(a.annees || []).includes(r.an)) { a.annees = [...(a.annees || []), r.an]; note('ateliers', a); } }
+  }
+  for (const [st, o] of touches.values()) await saveNow(st, o);
+  S.corbeille = S.corbeille.filter((x) => x !== e); await DB.del('corbeille', e.id); diskSyncSoon(); majCorbeille();
+  return '';
+}
+function majCorbeille() { const el = $('#corb-link'); if (el) el.textContent = S.corbeille.length ? `Corbeille (${S.corbeille.length})` : 'Corbeille'; }
+routes.corbeille = function viewCorbeille() {
+  const list = [...S.corbeille].sort((a, b) => b.supprimeLe - a.supprimeLe);
+  const reste = (e) => Math.max(1, Math.ceil((e.supprimeLe + CORB_JOURS * 864e5 - Date.now()) / 864e5));
+  main.innerHTML = `<header class="page-head"><h1>Corbeille</h1>${list.length ? '<div class="actions"><button class="btn quiet danger" data-act="co-vider">Vider la corbeille</button></div>' : ''}</header>
+  <p class="lead muted">Ce que vous supprimez reste ici ${CORB_JOURS} jours, avec ses fichiers, puis est effacé. La corbeille est la même sur tous vos appareils reliés à OneDrive.</p>
+  ${list.length ? `<ul class="corb">${list.map((e) => `<li data-id="${e.id}"><div><strong>${esc(e.titre)}</strong><small>${esc(e.type)} · supprimé le ${esc(new Date(e.supprimeLe).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))} · encore ${plural(reste(e), 'jour', 'jours')}</small></div>
+    <div class="actions"><button class="btn small" data-act="co-rest">Restaurer</button><button class="btn small quiet danger" data-act="co-del">Effacer</button></div></li>`).join('')}</ul>` : '<div class="empty"><p>La corbeille est vide.</p></div>'}`;
+  main.onclick = async (ev) => {
+    const b = ev.target.closest('[data-act]'); if (!b) return; const li = b.closest('[data-id]'); const e = li && S.corbeille.find((x) => x.id === li.dataset.id);
+    if (b.dataset.act === 'co-vider') { if (!confirm(`Effacer définitivement ${plural(S.corbeille.length, 'élément', 'éléments')} ? Cette action ne peut pas être annulée.`)) return; for (const x of [...S.corbeille]) await corbeilleEffacer(x); toast('Corbeille vidée.'); }
+    else if (b.dataset.act === 'co-del' && e) { if (!confirm(`Effacer définitivement « ${e.titre} » ?`)) return; await corbeilleEffacer(e); }
+    else if (b.dataset.act === 'co-rest' && e) { b.disabled = true; const pb = await corbeilleRestaurer(e); toast(pb || `« ${e.titre} » est restauré.`); }
+    else return;
+    if (currentRoute()[0] === 'corbeille') routes.corbeille();
+  };
+};
+
+/* =====================================================================
+   Plusieurs ateliers à la fois : cocher des fiches, puis tout modifier d'un coup
+   ===================================================================== */
+const lotEtat = () => (S.ui.lot = S.ui.lot || { on: false, ids: new Set(), avant: null });
+const LOT_CHAMPS = ['domaine', 'sousDomaines', 'niveaux', 'periodes', 'annees', 'type'];
+function lotBarre(list) {
+  const el = $('#af-lot'); if (!el) return; const L = lotEtat();
+  if (L.on) { const vus = new Set(list.map((a) => a.id)); for (const id of [...L.ids]) if (!vus.has(id)) L.ids.delete(id); } /* jamais de fiche cochée mais cachée par un filtre */
+  const n = L.ids.size;
+  el.innerHTML = !L.on ? '' : `<div class="lot"><strong>${n ? plural(n, 'fiche cochée', 'fiches cochées') : 'Touchez les fiches à cocher'}</strong>
+    <button class="btn small" data-act="lot-tout">${n && n === list.length ? 'Tout décocher' : `Tout cocher (${list.length})`}</button>
+    <button class="btn small primary" data-act="lot-modif" ${n ? '' : 'disabled'}>Modifier…</button>
+    <button class="btn small quiet danger" data-act="lot-del" ${n ? '' : 'disabled'}>Mettre à la corbeille</button>
+    ${L.avant ? '<button class="btn small" data-act="lot-undo">Annuler la dernière modification</button>' : ''}
+    <span class="spacer"></span><button class="btn small" data-act="lot-fin">Terminer</button></div>`;
+}
+async function lotClic(act, b) {
+  const L = lotEtat(); const { list } = filteredAteliers();
+  if (act === 'lot-on') { L.on = true; L.ids.clear(); L.avant = null; }
+  else if (act === 'lot-fin') { L.on = false; L.ids.clear(); L.avant = null; }
+  else if (act === 'lot-coche') { const id = b.dataset.id; if (L.ids.has(id)) L.ids.delete(id); else L.ids.add(id); b.setAttribute('aria-pressed', L.ids.has(id)); lotBarre(list); return true; }
+  else if (act === 'lot-tout') { const tout = L.ids.size === list.length; L.ids = new Set(tout ? [] : list.map((a) => a.id)); }
+  else if (act === 'lot-modif') { lotDialogue(S.ateliers.filter((a) => L.ids.has(a.id))); return true; }
+  else if (act === 'lot-undo') {
+    let n = 0; for (const { id, v } of L.avant || []) { const a = findAtelier(id); if (!a) continue; for (const k of LOT_CHAMPS) { if (v[k] === undefined) delete a[k]; else a[k] = JSON.parse(JSON.stringify(v[k])); } await saveNow('ateliers', a); n++; }
+    L.avant = null; toast(`${plural(n, 'fiche remise', 'fiches remises')} comme avant.`);
+  } else if (act === 'lot-del') {
+    const l = S.ateliers.filter((a) => L.ids.has(a.id)); if (!confirm(`Mettre ${plural(l.length, 'fiche', 'fiches')} à la corbeille ? Vous pourrez les restaurer pendant ${CORB_JOURS} jours.`)) return true;
+    for (const a of l) await deleteAtelier(a); L.ids.clear(); toast(`${plural(l.length, 'fiche mise', 'fiches mises')} à la corbeille.`);
+  } else return false;
+  const m = $('#lot-on'); if (m) m.hidden = L.on; renderAtelierGrid(); return true;
+}
+function lotDialogue(list) {
+  if (!list.length) return; const lv = activeLevels();
+  const domCommun = list.every((a) => a.domaine === list[0].domaine) ? list[0].domaine : '';
+  const st = { domaine: null, modes: {}, sel: { sousDomaines: [], niveaux: [], periodes: [], annees: [] } };
+  const domCible = () => (st.domaine !== null ? st.domaine : domCommun);
+  const groupe = (k, titre, items, vide) => `<div class="field lot-g" data-k="${k}"><span>${titre}</span>${items.length ? `<select data-mode aria-label="${titre} : que faire">${[['', 'Ne pas changer'], ['ajouter', 'Ajouter'], ['retirer', 'Retirer'], ['remplacer', 'Remplacer par']].map(([v, n]) => `<option value="${v}" ${(st.modes[k] || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <div class="chip-row">${items.map(([v, n]) => `<button type="button" class="toggle" data-v="${esc(v)}" aria-pressed="${st.sel[k].includes(v)}">${esc(n)}</button>`).join('')}</div>` : `<p class="muted small">${vide}</p>`}</div>`;
+  const sous = () => groupe('sousDomaines', 'Sous-domaines', sousDe(domCible()).map((x) => [x, x]), domCible() ? 'Ce domaine n’a pas de sous-domaine.' : 'Ces fiches n’ont pas toutes le même domaine : choisissez d’abord un domaine ci-dessus.');
+  dlg.className = ''; dlg.style.width = 'min(640px, calc(100vw - 24px))';
+  dlg.innerHTML = `<div class="dlg-head"><h2>Modifier ${plural(list.length, 'fiche', 'fiches')}</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
+  <div class="dlg-body stack">
+    <label class="field"><span>Domaine</span><select id="lot-dom"><option value="*">Ne pas changer${domCommun ? ` (${esc(domCommun)})` : ''}</option>${S.settings.domaines.map((d) => `<option>${esc(d)}</option>`).join('')}</select></label>
+    <div id="lot-sous">${sous()}</div>
+    ${groupe('niveaux', 'Niveaux', lv.map((l) => [l.code, l.code]))}
+    ${groupe('periodes', 'Périodes', S.settings.periodes.map((p) => [p, p]))}
+    ${groupe('annees', 'Années scolaires', anneesTriees().map((a) => [a.id, a.nom]))}
+    <label class="field"><span>Type d’atelier</span><select id="lot-type"><option value="*">Ne pas changer</option>${S.settings.types.map((d) => `<option>${esc(d)}</option>`).join('')}</select></label>
+  </div>
+  <div class="dlg-foot"><span class="spacer"></span><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="lot-go">Appliquer</button></div>`;
+  dlg.showModal(); S.onDlgClose = refreshView; dlg.oninput = null;
+  dlg.onchange = (e) => {
+    const g = e.target.closest('.lot-g'); if (g) st.modes[g.dataset.k] = e.target.value;
+    else if (e.target.id === 'lot-dom') { st.domaine = e.target.value === '*' ? null : e.target.value; st.sel.sousDomaines = st.sel.sousDomaines.filter((x) => sousDe(domCible()).includes(x)); $('#lot-sous').innerHTML = sous(); }
+  };
+  dlg.onclick = async (e) => {
+    const t = e.target.closest('.lot-g .toggle');
+    if (t) { const k = t.closest('.lot-g').dataset.k; st.sel[k] = sousBascule(st.sel[k], t.dataset.v); t.setAttribute('aria-pressed', st.sel[k].includes(t.dataset.v)); if (!st.modes[k] && st.sel[k].length) { st.modes[k] = 'ajouter'; $('[data-mode]', t.closest('.lot-g')).value = 'ajouter'; } return; }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'close') { dlg.close(); return; }
+    if (b.dataset.act !== 'lot-go') return;
+    b.disabled = true; const type = $('#lot-type').value; const avant = [];
+    for (const a of list) {
+      const v = {}; for (const k of LOT_CHAMPS) if (a[k] !== undefined) v[k] = JSON.parse(JSON.stringify(a[k])); const h = JSON.stringify(LOT_CHAMPS.map((k) => a[k]));
+      if (st.domaine !== null && a.domaine !== st.domaine) { a.domaine = st.domaine; if (a.sousDomaines) a.sousDomaines = a.sousDomaines.filter((x) => sousDe(a.domaine).includes(x)); }
+      if (type !== '*') a.type = type;
+      for (const k of ['sousDomaines', 'niveaux', 'periodes', 'annees']) {
+        const m = st.modes[k], sel = st.sel[k]; if (!m || (!sel.length && m !== 'remplacer')) continue;
+        const cur = a[k] || []; a[k] = m === 'ajouter' ? [...cur, ...sel.filter((x) => !cur.includes(x))] : m === 'retirer' ? cur.filter((x) => !sel.includes(x)) : [...sel];
+        if (k === 'niveaux') a[k] = sortCodes(a[k]);
+      }
+      if (JSON.stringify(LOT_CHAMPS.map((k) => a[k])) !== h) { await saveNow('ateliers', a); avant.push({ id: a.id, v }); }
+    }
+    if (avant.length) lotEtat().avant = avant;
+    dlg.close(); toast(avant.length ? `${plural(avant.length, 'fiche mise à jour', 'fiches mises à jour')}.` : 'Aucune fiche à changer.');
+  };
+}
+
+/* =====================================================================
+   Cahier pour remplaçant : un document à imprimer, à partir de ce qui existe déjà
+   ===================================================================== */
+const RP_TEXTES = [
+  ['contacts', 'Personnes à contacter', 'ATSEM, direction, collègues, téléphone de l’école…'],
+  ['arrivee', 'Arrivée, sortie, cantine et garderie', 'Horaires, qui vient chercher, listes, portail…'],
+  ['sante', 'Santé et besoins particuliers', 'Allergies, PAI, traitements, aménagements…'],
+  ['habitudes', 'Habitudes de la classe', 'Rituels, responsables du jour, règles, signaux pour le calme…'],
+  ['securite', 'Sécurité', 'Point de rassemblement, clés, trousse de secours…'],
+  ['divers', 'Autres consignes', 'Où trouver le matériel, ce qu’il faut laisser pour mon retour…'],
+];
+const RP_PARTIES = [['textes', 'Consignes'], ['edt', 'Emploi du temps de la semaine'], ['cahiers', 'Cahier journal de chaque jour'], ['ateliers', 'Fiches des ateliers prévus (objectif, matériel, déroulement)'], ['eleves', 'Liste des élèves, avec des cases de présence'], ['plan', 'Plan de classe']];
+const rpData = () => { const r = (S.settings.remplacant = S.settings.remplacant || {}); r.textes = r.textes || {}; r.sans = r.sans || []; return r; };
+function rpJours(debut, n) { const out = []; let d = classOrNext(debut); while (out.length < n) { out.push(d); d = nextClassDay(d); } return out; }
+/* cahier du jour, ou à défaut la journée type complétée par la planification (sans rien enregistrer) */
+async function rpCahier(d) {
+  const j = journalOn(d); if (j) return { j, pret: true };
+  const c = await cloneJournal(modeleFor(d), d, {}); const p = planFor(d); if (p) prefillJournal(c, p); return { j: c, pret: false };
+}
+async function rpHTML(jours) {
+  const r = rpData(); const avec = (k) => !r.sans.includes(k); const sec = []; const s = S.settings;
+  const du = jours.length > 1 ? `Du ${fmtLong(jours[0]).toLowerCase()} au ${fmtLong(jours[jours.length - 1]).toLowerCase()}` : fmtLong(jours[0]);
+  const txt = RP_TEXTES.filter(([k]) => String(r.textes[k] || '').trim());
+  if (avec('textes')) sec.push(`<div class="pr">${prHead('Cahier pour remplaçant', du)}${txt.length ? `<div class="rp-txt">${txt.map(([k, n]) => `<div><h3>${n}</h3><p>${nl2br(r.textes[k].trim())}</p></div>`).join('')}</div>` : '<p>Aucune consigne écrite.</p>'}</div>`);
+  if (avec('edt')) sec.push(edtPrintHTML());
+  const cahiers = []; for (const d of jours) cahiers.push([d, await rpCahier(d)]);
+  if (avec('cahiers')) for (const [d, { j, pret }] of cahiers) sec.push(j.kind === 'fichier' ? `<div class="pr">${prHead('Cahier journal', fmtLong(d))}<p>Le cahier de ce jour est un fichier joint (${esc(j.fileName || '')}) : il est à imprimer à part.</p></div>` : `${pret ? '' : '<p class="rp-note">Cahier non préparé : journée type habituelle, avec les ateliers planifiés.</p>'}${journalDocHTML(j)}`);
+  if (avec('ateliers')) {
+    const map = new Map();
+    for (const [d, { j }] of cahiers) for (const c of j.creneaux || []) for (const k of c.commun ? ['commun'] : activeLevels().map((l) => l.code)) for (const id of ((c.cells || {})[k] || {}).ateliers || []) { const a = findAtelier(id); if (!a) continue; const m = map.get(id) || { a, q: new Set() }; m.q.add(`${fmtShort(d)}${c.debut ? ' à ' + c.debut : ''}${k === 'commun' ? '' : ', ' + k}`); map.set(id, m); }
+    if (map.size) sec.push(`<div class="pr">${prHead('Ateliers prévus', du)}<table class="pr-t rp-at"><thead><tr><th style="width:24%">Atelier</th><th style="width:22%">Objectif</th><th style="width:22%">Matériel</th><th>Déroulement</th></tr></thead><tbody>${[...map.values()].map(({ a, q }) => `<tr><td><b>${esc(a.titre)}</b><br>${[...q].map(esc).join('<br>')}${a.fileId ? '<br><i>Fiche jointe à imprimer à part</i>' : ''}</td><td>${nl2br(a.objectif || '')}</td><td>${nl2br(a.materiel || '')}</td><td>${nl2br(a.notes || '')}</td></tr>`).join('')}</tbody></table></div>`);
+  }
+  if (avec('eleves') && S.eleves.length) sec.push(`<div class="pr">${prHead('Élèves de la classe', `${plural(S.eleves.length, 'élève', 'élèves')} · ${activeLevels().map((l) => `${l.code} : ${S.eleves.filter((e) => e.niveau === l.code).length}`).join(', ')}`)}<table class="pr-t rp-el" style="--h:${Math.max(11, Math.min(17, Math.floor(370 / S.eleves.length)))}pt"><thead><tr><th style="width:24pt">N°</th><th>Prénom</th><th>Nom</th><th style="width:46pt">Niveau</th>${jours.map((d) => `<th style="width:${jours.length > 3 ? 56 : 72}pt">${esc(fmtShort(d))}</th>`).join('')}<th>Remarques</th></tr></thead><tbody>${sortedEleves().map((e, i) => `<tr><td>${i + 1}</td><td><b>${esc(e.prenom)}</b></td><td>${esc(e.nom || '')}</td><td>${esc(e.niveau || '')}</td>${jours.map(() => '<td></td>').join('')}<td></td></tr>`).join('')}</tbody></table></div>`);
+  const plan = avec('plan') && plCurrent(); if (plan) sec.push(plPrintHTML(plan));
+  return sec.map((h, i) => `<div class="rp-sec${i ? ' suite' : ''}">${h}</div>`).join('');
+}
+routes.remplacant = function viewRemplacant(iso) {
+  const r = rpData(); const st = (S.ui.rp = S.ui.rp || { debut: '', n: 1 }); if (isISO(iso)) { st.debut = iso; st.n = 1; } if (!isISO(st.debut)) st.debut = classOrNext(todayISO());
+  const vide = { edt: !edtDays().length, eleves: !S.eleves.length, plan: !(S.plans || []).length };
+  const etat = () => rpJours(st.debut, st.n).map((d) => `<li>${esc(fmtLong(d))} : ${journalOn(d) ? `<a href="#journaux/${journalOn(d).id}">cahier journal prêt</a>` : '<span class="muted">pas encore de cahier, la journée type sera imprimée</span>'}</li>`).join('');
+  main.innerHTML = `<header class="page-head"><h1>Cahier pour remplaçant</h1><div class="actions"><a class="btn" href="#journaux">Cahiers journaux</a><button class="btn primary" data-act="rp-print">Imprimer ou PDF</button></div></header>
+  <p class="lead muted">Un document prêt à laisser en cas d’absence. Il reprend ce qui est déjà dans l’application ; vous n’écrivez que les consignes, une fois pour toutes.</p>
+  <div class="rp">
+    <section><h2 class="sec-title">Jours d’absence</h2><div class="rp-dates"><label class="field"><span>Premier jour</span><input type="date" id="rp-d" value="${st.debut}"></label><label class="field"><span>Nombre de jours de classe</span><select id="rp-n">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option ${n === st.n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><ul id="rp-etat">${etat()}</ul></section>
+    <section><h2 class="sec-title">À imprimer</h2><div class="stack">${RP_PARTIES.map(([k, n]) => `<label class="check"><input type="checkbox" data-rp="${k}" ${vide[k] ? 'disabled' : r.sans.includes(k) ? '' : 'checked'}> ${n}${vide[k] ? ' <span class="muted">(rien à imprimer pour l’instant)</span>' : ''}</label>`).join('')}</div></section>
+    <section class="rp-large"><h2 class="sec-title">Consignes</h2><p class="muted small">Seules les rubriques remplies sont imprimées. Ces textes sont gardés avec vos données, dans votre OneDrive si vous l’avez connecté.</p><div class="rp-champs">${RP_TEXTES.map(([k, n, ph]) => `<label class="field"><span>${n}</span><textarea rows="4" data-rpt="${k}" placeholder="${ph}">${esc(r.textes[k] || '')}</textarea></label>`).join('')}</div></section>
+  </div>`;
+  main.oninput = (e) => { const k = e.target.dataset.rpt; if (k) { r.textes[k] = e.target.value; saveSettings(); } };
+  main.onchange = (e) => {
+    const t = e.target;
+    if (t.id === 'rp-d') { if (isISO(t.value)) st.debut = t.value; } else if (t.id === 'rp-n') st.n = +t.value;
+    else if (t.dataset.rp) { r.sans = t.checked ? r.sans.filter((x) => x !== t.dataset.rp) : [...r.sans, t.dataset.rp]; saveSettings(); return; } else return;
+    $('#rp-etat').innerHTML = etat();
+  };
+  main.onclick = async (e) => {
+    const b = e.target.closest('[data-act=rp-print]'); if (!b) return;
+    await flushSaves(); const h = await rpHTML(rpJours(st.debut, st.n)); if (!h) { toast('Cochez au moins une partie à imprimer.'); return; }
+    printHTML(h); toast('Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » comme imprimante pour obtenir un PDF.');
   };
 };
 

@@ -818,6 +818,31 @@ body.journee-on .sheet{margin:0;border-radius:0;border:0;padding:18px clamp(14px
 .pv-bar{display:block;border-radius:8px;background:var(--c);color:#2B2B2B;font-weight:600;font-size:12px;padding:5px 8px;text-align:center}
 #print-root .pv-pr .pv{font-size:10px}
 #print-root .pv-pr .pv-wrap{overflow:visible}
+/* ---------- Corbeille, sélection de fiches, cahier pour remplaçant ---------- */
+.corb{list-style:none;padding:0;margin:0;max-width:900px}
+.corb li{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:12px 4px;border-bottom:1px solid var(--line)}
+.corb strong,.corb small{display:block}
+.corb small{color:var(--ink-2)}
+#af-lot{position:sticky;top:0;z-index:4}
+.lot{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 14px;margin-bottom:16px;border-radius:12px;background:var(--sheet);border:1.5px solid var(--ink);box-shadow:0 6px 18px rgba(0,0,0,.1)}
+.lot-c{position:absolute;top:8px;left:8px;z-index:2;width:30px;height:30px;border-radius:50%;border:2px solid var(--ink);background:var(--sheet);display:grid;place-items:center;color:transparent}
+.tile[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:1px}
+.tile[aria-pressed=true] .lot-c{background:var(--ink);color:var(--sheet)}
+.lot-g select{max-width:220px;margin-bottom:6px}
+.lot-g .toggle{padding:7px 12px}
+.rp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:6px 40px}
+.rp-large{grid-column:1/-1}
+.rp-dates{display:flex;flex-wrap:wrap;gap:12px}
+.rp-champs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px 20px}
+#print-root .rp-sec.suite{break-before:page}
+#print-root .rp-txt{display:grid;grid-template-columns:1fr 1fr;gap:10pt 24pt}
+#print-root .rp-txt h3{font-size:12pt;margin:0 0 3pt}
+#print-root .rp-txt p{margin:0;font-size:11pt;line-height:1.4}
+#print-root .rp-txt>div,#print-root .rp-at tr,#print-root .rp-el tr{break-inside:avoid}
+#print-root .rp-el td{height:var(--h);padding-top:0;padding-bottom:0;line-height:1.15}
+#lot-on[hidden]{display:none}
+#print-root .rp-note{font-style:italic;margin:0 0 4pt}
+
 /* ---------- Espace OneDrive ---------- */
 .od-esp{max-width:620px;border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:12px 0}
 .od-esp h3{margin:0 0 8px;font-size:15px}
@@ -947,7 +972,7 @@ button.edt-b:hover,button.edt-b:focus-visible{outline:2px solid var(--ink);outli
     <a class="tab" data-route="etiquettes" href="#etiquettes">Élèves et étiquettes</a>
     <a class="tab" data-route="plan" href="#plan">Plan de classe</a>
     <a class="tab" data-route="reglages" href="#reglages">Réglages et sauvegarde</a>
-    <div class="rail-foot"><a class="theme-btn help-link" id="help-link" href="aide/index.html" target="_blank" rel="noopener">Aide et guide</a><button class="theme-btn disk-badge" id="disk-badge" type="button" hidden></button><button class="theme-btn" id="theme-btn" type="button"></button><p id="rail-note">Vos données restent sur cet ordinateur, dans ce navigateur.</p><p class="rail-ver" id="app-ver"></p></div>
+    <div class="rail-foot"><a class="theme-btn help-link" id="help-link" href="aide/index.html" target="_blank" rel="noopener">Aide et guide</a><a class="theme-btn help-link" id="corb-link" href="#corbeille">Corbeille</a><button class="theme-btn disk-badge" id="disk-badge" type="button" hidden></button><button class="theme-btn" id="theme-btn" type="button"></button><p id="rail-note">Vos données restent sur cet ordinateur, dans ce navigateur.</p><p class="rail-ver" id="app-ver"></p></div>
   </nav>
   <main class="sheet" id="main"><p class="muted">Ouverture de la classe…</p></main>
 </div>

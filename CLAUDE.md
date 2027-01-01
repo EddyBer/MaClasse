@@ -53,8 +53,8 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
 
 - Routage par hash : `routes.<nom>`, `currentRoute()` ; chaque vue fixe `main.onclick/oninput/onchange` ;
   `route.cleanup` est appelé en quittant une vue (utilisé par le mode journée).
-- IndexedDB `classe-maternelle` v8 ; stores : ateliers, journaux, rotations, files, plannings, dossiers,
-  documents, sequences, planches, programmations, progressions, plans, materiels, meta.
+- IndexedDB `classe-maternelle` v9 ; stores : ateliers, journaux, rotations, files, plannings, dossiers,
+  documents, sequences, planches, programmations, progressions, plans, materiels, corbeille, meta.
   Fichiers stockés en `ArrayBuffer` (WebKit refuse les Blob en navigation privée).
 - Sauvegarde : `saveSoon(store, obj)` (différé), `saveNow`, `flushSaves`, `saveSettings()`.
 - Synchronisation : objet `Disk` (dossier local ou OneDrive via `Graph`), index avec eTag, conflits :
@@ -65,6 +65,12 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
   officiel de l'année suivante (arrêté publié au Journal officiel).
 - Vues récentes : `routes.journee` (mode journée, créneau en cours), `routes.periode` (vue période et trous),
   `routes.materiel` (matériel de la semaine).
+- Corbeille (`corbeilleMettre/Restaurer/Effacer/Purger`, 30 jours) : toute suppression d'un élément entier y passe AVANT
+  `DB.del`, sans `dropFile` (le fichier reste, rangé dans « Corbeille »). `refs` garde les liens retirés. Dans l'index
+  synchronisé, elle est dans `idx.corbeille` et non `idx.items` (`idxDe`, `idxTous`), pour les appareils pas encore à jour.
+- Sélection de plusieurs ateliers : `S.ui.lot`, `lotClic`, `lotDialogue`. Cahier pour remplaçant : `routes.remplacant`,
+  `rpHTML(jours)`, textes dans `settings.remplacant`.
+- L'application ne s'ouvre PAS hors ligne (pas de service worker) : proposé le 1er janvier 2027, pas encore retenu.
 - Espace OneDrive (`OdEspace`, `odEspaceLire()`) : `/me/drive` (quota) et taille du dossier, dans les réglages, relu au
   plus toutes les 5 minutes. Le détail par appareil a été proposé et refusé.
 - Sous-domaines : `a.sousDomaines` / `q.sousDomaines` (textes, plusieurs, ceux du domaine unique de la fiche ou de la
@@ -103,5 +109,5 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
 
 ## Idées évoquées, pas encore faites (vérifier avant de proposer)
 
-Recherche globale, cahier pour remplaçant, suivi et observations des élèves, PAP, sorties scolaires, APC,
-PPMS, corbeille, chiffrement des données, et éventuellement un espace séparé pour le primaire (CP à CM2).
+Ouverture sans Internet, recherche globale, modalités et commentaires de l'emploi du temps dans les cahiers, suivi et observations des élèves, PAP, sorties scolaires, APC,
+PPMS, chiffrement des données, et éventuellement un espace séparé pour le primaire (CP à CM2).
