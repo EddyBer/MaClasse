@@ -184,6 +184,9 @@ async def main():
             await pg.click('[data-act=j-print]'); await apercu_impression(pg, 'journal-export')
             # Planification
             await va('#planification/plx', 1200); await shot(pg, 'planification')
+            await pg.locator('#pl-editor .pchip [data-act=pl-copier]').first.click(); await pg.wait_for_timeout(300)
+            for i in (1, 2): await pg.locator('#dlg [data-cible]:not([disabled])').nth(i).click()
+            await pg.wait_for_timeout(200); await shot(pg, 'planification-copier', '#dlg'); await pg.click('#dlg [data-act=close]'); await pg.wait_for_timeout(300)
             await pg.locator('tr[data-tid]').first.locator('td.pc').nth(1).locator('[data-act=pl-add]').click(); await pg.wait_for_timeout(600)
             await shot(pg, 'planification-ajout', '#dlg2'); await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
             await pg.click('[data-act=pl-pdf]'); await pg.wait_for_timeout(1500)

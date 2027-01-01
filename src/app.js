@@ -1146,7 +1146,8 @@ async function cloneJournal(src, date, { garderAteliers = true, viderBilan = tru
   for (const c of j.creneaux || []) {
     c.id = uid();
     for (const cell of Object.values(c.cells || {})) {
-      if (!garderAteliers) { cell.ateliers = []; delete cell.enc; delete cell.dePlan; }
+      delete cell.retires;
+      if (!garderAteliers) { cell.ateliers = []; delete cell.enc; delete cell.encPlan; delete cell.dePlan; }
       if (viderTextes) cell.texte = '';
     }
   }
@@ -1387,7 +1388,7 @@ function renderJournalEditor(j) {
         break;
       }
       case 'chip-open': openAtelier(b.dataset.aid); break;
-      case 'chip-del': { const cell = cellOf(c, b.dataset.k); cell.ateliers = cell.ateliers.filter((x) => x !== b.dataset.aid); if (cell.enc) delete cell.enc[b.dataset.aid]; if (cell.dePlan) cell.dePlan = cell.dePlan.filter((x) => x !== b.dataset.aid); saveJournal(j); renderJournalEditor(j); break; }
+      case 'chip-del': { const cell = cellOf(c, b.dataset.k); cell.ateliers = cell.ateliers.filter((x) => x !== b.dataset.aid); if (cell.enc) delete cell.enc[b.dataset.aid]; if (cell.encPlan) delete cell.encPlan[b.dataset.aid]; if ((cell.dePlan || []).includes(b.dataset.aid)) { cell.dePlan = cell.dePlan.filter((x) => x !== b.dataset.aid); cell.retires = [...new Set([...(cell.retires || []), b.dataset.aid])]; } saveJournal(j); renderJournalEditor(j); break; }
       case 'chip-enc': {
         const cell = cellOf(c, b.dataset.k); cell.enc = cell.enc || {};
         const i = PL_ENC.findIndex((x) => x[0] === (cell.enc[b.dataset.aid] || '')); const nx = PL_ENC[(i + 1) % PL_ENC.length][0];
@@ -3080,20 +3081,22 @@ function clonePlanning(src, lundi) {
   for (const k of Object.keys(p.cells)) p.cells[k] = p.cells[k].map((en) => ({ ...en, id: uid() }));
   return p;
 }
-function planChip(en) {
+I.grip = svg('<circle cx="6" cy="4" r="1"/><circle cx="10" cy="4" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="10" cy="12" r="1"/>');
+function planChip(en, outils = false) {
   const a = findAtelier(en.atelierId); if (!a) return '';
   const lv = en.niveau === 'tous' ? null : levelOf(en.niveau);
-  return `<span class="pchip" style="--c:${esc(lv ? lv.couleur : '#D9D2C3')}" data-en="${en.id}">
+  return `<span class="pchip${outils ? ' outils' : ''}" style="--c:${esc(lv ? lv.couleur : '#D9D2C3')}" data-en="${en.id}">
     ${lv ? gm(en.niveau, 'sm') : '<span class="gm sm" style="--c:#E6DFD1" title="Tous les niveaux">Tous</span>'}
     <button class="chip-open" data-act="pl-open" data-aid="${a.id}" title="Voir l’atelier">${esc(a.titre)}</button>
     <button class="pchip-enc" data-act="pl-enc" data-k="${esc(en.encadrement || '')}" title="Encadrement : cliquez pour changer">${esc(plEnc(en.encadrement)[1])}</button>
+    ${outils ? `<button class="pchip-t" data-act="pl-copier" title="Copier ou déplacer" aria-label="Copier ou déplacer ${esc(a.titre)}">${I.copy}</button><button class="pchip-t pchip-drag" data-act="pl-poignee" title="Glisser vers une autre case" aria-label="Déplacer ${esc(a.titre)} en le faisant glisser">${I.grip}</button>` : ''}
     <button class="chip-x" data-act="pl-rm" aria-label="Retirer ${esc(a.titre)}">${I.x}</button></span>`;
 }
 function planEntriesSorted(list) { return [...list].sort((x, y) => (x.niveau === 'tous' ? -1 : levelRank(x.niveau)) - (y.niveau === 'tous' ? -1 : levelRank(y.niveau))); }
 function renderPlanEditor(p) {
   const ed = $('#pl-editor'); if (!ed) return;
   S.ctx.planning = p;
-  const shown = planLevelsShown();
+  const shown = planLevelsShown(); const defile = $('.cj-wrap', ed) ? $('.cj-wrap', ed).scrollLeft : 0;
   const an = anneeOf(p.lundi) || anneeOf(addDays(p.lundi, 4));
   ed.innerHTML = `
   <div class="ed-head">
@@ -3111,13 +3114,14 @@ function renderPlanEditor(p) {
     </div>
   </div>
   <div class="pl-filter"><span class="muted">Afficher :</span>${activeLevels().map((l) => `<button class="gm" style="--c:${esc(l.couleur)}" data-act="pl-niv" data-code="${l.code}" aria-pressed="${shown.includes(l.code)}" title="${esc(l.nom)}">${esc(l.code)}</button>`).join('')}<span class="muted small">Les exports suivent ce choix.</span></div>
+  <label class="check pl-auto"><input type="checkbox" data-pl-auto ${S.settings.planAuto !== false ? 'checked' : ''}> Mettre à jour tout seuls les cahiers déjà créés, à partir d’aujourd’hui</label>
   <div class="cj-wrap"><table class="cj plan">
     <colgroup><col class="c-pt">${p.jours.map(() => '<col>').join('')}<col class="c-a"></colgroup>
     <thead><tr><th><div class="th-plain">Tranche horaire</div></th>${p.jours.map((d) => { const h = horsClasse(planDayISO(p, d)); return `<th${h ? ' class="th-off"' : ''}><div class="th-plain th-day">${esc(fmtShort(planDayISO(p, d)))}${h ? `<small class="off-tag">${esc(h.nom)}</small>` : ''}</div></th>`; }).join('')}<th><span class="sr">Actions</span></th></tr></thead>
     <tbody>${p.tranches.map((t) => `<tr data-tid="${t.id}">
       <td class="td-h pt"><div class="pt-times"><input type="time" data-tf="debut" value="${esc(t.debut)}" aria-label="Début"><input type="time" data-tf="fin" value="${esc(t.fin)}" aria-label="Fin"></div>
         <textarea data-tf="libelle" rows="1" placeholder="Libellé" aria-label="Libellé de la tranche">${esc(t.libelle || '')}</textarea></td>
-      ${p.jours.map((d) => `<td class="pc${horsClasse(planDayISO(p, d)) ? ' td-off' : ''}" data-d="${d}"><div class="pc-list">${planEntriesSorted(planCell(p, t.id, d)).filter(entryVisible).map(planChip).join('')}</div><button class="add-link" data-act="pl-add">+ atelier</button></td>`).join('')}
+      ${p.jours.map((d) => `<td class="pc${horsClasse(planDayISO(p, d)) ? ' td-off' : ''}" data-d="${d}"><div class="pc-list">${planEntriesSorted(planCell(p, t.id, d)).filter(entryVisible).map((en) => planChip(en, true)).join('')}</div><button class="add-link" data-act="pl-add">+ atelier</button></td>`).join('')}
       <td class="td-a"><div class="row-tools">
         <button class="icon-btn" data-act="pt-up" title="Monter" aria-label="Monter la tranche">${I.up}</button>
         <button class="icon-btn" data-act="pt-down" title="Descendre" aria-label="Descendre la tranche">${I.down}</button>
@@ -3127,9 +3131,9 @@ function renderPlanEditor(p) {
   <button class="btn small add-row" data-act="pt-add">${I.plus} Ajouter une tranche horaire</button>
   <section class="pl-mat"><h3>Matériel de la semaine</h3>${planMaterielHTML(p)}</section>
   <p class="save-line" id="save-status" aria-live="polite"></p>`;
-  autogrowAll(ed);
+  autogrowAll(ed); if (defile) $('.cj-wrap', ed).scrollLeft = defile;
   renderPlanList();
-
+  ed.onpointerdown = (e) => { const h = e.target.closest('.pchip-drag'); if (h && !e.button) planGlisser(p, h, e); };
   ed.oninput = (e) => {
     const t = e.target;
     if (t.dataset.pf) {
@@ -3141,6 +3145,7 @@ function renderPlanEditor(p) {
   };
   ed.onchange = async (e) => {
     const t = e.target;
+    if (t.matches('[data-pl-auto]')) { S.settings.planAuto = t.checked; saveSettings(); toast(t.checked ? 'Les cahiers déjà créés suivront la planification.' : 'Les cahiers ne changeront que si vous le demandez.'); return; }
     if (t.dataset.pf === 'lundi' && isISO(t.value)) {
       const l = mondayOf(t.value);
       if (l === p.lundi) return;
@@ -3165,19 +3170,23 @@ function renderPlanEditor(p) {
       case 'pl-open': openAtelier(b.dataset.aid); break;
       case 'pl-enc': {
         const id = b.closest('[data-en]').dataset.en; const en = (p.cells[pKey(tranche.id, d)] || []).find((x) => x.id === id); if (!en) break;
+        const snap = planAvant(p); const encAvant = en.encadrement || '';
         const i = PL_ENC.findIndex((x) => x[0] === (en.encadrement || '')); en.encadrement = PL_ENC[(i + 1) % PL_ENC.length][0] || undefined;
         if (!en.encadrement) delete en.encadrement;
-        saveSoon('plannings', p); renderPlanEditor(p); break;
+        await planApres(p, snap, { aids: [en.atelierId], jours: [d], encAvant }); break;
       }
-      case 'pl-rm': { const id = b.closest('[data-en]').dataset.en; const k = pKey(tranche.id, d); p.cells[k] = (p.cells[k] || []).filter((x) => x.id !== id); saveSoon('plannings', p); renderPlanEditor(p); break; }
+      case 'pl-rm': { const id = b.closest('[data-en]').dataset.en; const k = pKey(tranche.id, d); const snap = planAvant(p); const en = (p.cells[k] || []).find((x) => x.id === id); if (!en) break; p.cells[k] = p.cells[k].filter((x) => x !== en); await planApres(p, snap, { aids: [en.atelierId], jours: [d], texte: `« ${(findAtelier(en.atelierId) || {}).titre || 'Atelier'} » retiré.` }); break; }
+      case 'pl-copier': planCopierDialog(p, b.closest('[data-en]').dataset.en, tranche.id, d); break;
+      case 'pl-poignee': if (!planGlisser.vient) planCopierDialog(p, b.closest('[data-en]').dataset.en, tranche.id, d); break; /* simple appui */
       case 'pt-add': { const last = p.tranches[p.tranches.length - 1]; p.tranches.push({ id: uid(), debut: last ? last.fin : '', fin: '', libelle: '' }); saveSoon('plannings', p); renderPlanEditor(p); break; }
       case 'pt-up': if (ti > 0) { [p.tranches[ti - 1], p.tranches[ti]] = [p.tranches[ti], p.tranches[ti - 1]]; saveSoon('plannings', p); renderPlanEditor(p); } break;
       case 'pt-down': if (ti >= 0 && ti < p.tranches.length - 1) { [p.tranches[ti + 1], p.tranches[ti]] = [p.tranches[ti], p.tranches[ti + 1]]; saveSoon('plannings', p); renderPlanEditor(p); } break;
       case 'pt-del': {
         const n = p.jours.reduce((s, dd) => s + (p.cells[pKey(tranche.id, dd)] || []).length, 0);
         if (n && !confirm(`Supprimer cette tranche horaire et ses ${plural(n, 'atelier planifié', 'ateliers planifiés')} ?`)) return;
+        const snap = planAvant(p); const aids = p.jours.flatMap((dd) => (p.cells[pKey(tranche.id, dd)] || []).map((x) => x.atelierId)); const jours = p.jours.filter((dd) => (p.cells[pKey(tranche.id, dd)] || []).length);
         p.tranches.splice(ti, 1); for (const dd of p.jours) delete p.cells[pKey(tranche.id, dd)];
-        saveSoon('plannings', p); renderPlanEditor(p); break;
+        await planApres(p, snap, { aids, jours, texte: 'Tranche horaire supprimée.' }); break;
       }
       case 'pl-word': await flushSaves(); exportPlanWord(p); break;
       case 'pl-pdf': await flushSaves(); printHTML(planDocHTML(p)); toast('Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » comme imprimante.'); break;
@@ -3222,11 +3231,124 @@ function planMaterielHTML(p) {
 function planPicker(p, tranche, d) {
   const where = `${fmtDay(planDayISO(p, d))}, ${tranche.debut || ''}${tranche.fin ? ' – ' + tranche.fin : ''}${tranche.libelle ? ' (' + tranche.libelle + ')' : ''}`;
   atelierPicker({ titre: 'Planifier un atelier', where, niv: S.ui.planPickNiv, anneeIso: p.lundi, onPick: (atelierId, niv) => {
-    planCell(p, tranche.id, d).push({ id: uid(), atelierId, niveau: niv });
+    const snap = planAvant(p); const en = { id: uid(), atelierId, niveau: niv }; planCell(p, tranche.id, d).push(en);
     S.ui.planPickNiv = niv;
     if (niv !== 'tous' && !planLevelsShown().includes(niv)) S.ui.planNiv = [...planLevelsShown(), niv];
-    saveSoon('plannings', p); renderPlanEditor(p);
+    planApres(p, snap, { aids: [atelierId], jours: [d], forces: [en.id] });
   } });
+}
+
+/* =====================================================================
+   Déplacer ou copier un atelier planifié, et cahiers mis à jour tout seuls
+   - planAvant(p) avant un changement, planApres(p, snap, …) après : enregistre, met à jour les cahiers des jours
+     touchés (déjà créés, d'aujourd'hui ou à venir), et propose « Annuler ».
+   ===================================================================== */
+const planAvant = (p) => ({ pid: p.id, cells: clone(p.cells), tranches: clone(p.tranches) });
+const planJourNom = (p, d) => JOURS_NOMS[d];
+const enListe = (l) => (l.length > 1 ? l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1] : l[0] || '');
+async function planApres(p, snap, { aids, jours, forces = [], encAvant = '', texte = '' }) {
+  saveSoon('plannings', p); renderPlanEditor(p);
+  const auto = { aids: new Set(aids), forces: new Set(forces), encAvant }; const faits = [], passes = []; snap.js = [];
+  if (S.settings.planAuto !== false) for (const d of [...new Set(jours)].sort()) {
+    const date = planDayISO(p, d); const j = journalOn(date); if (!j || j.kind === 'fichier') continue;
+    if (!prefillJournal(j, p, { dry: true, auto }).n) continue;
+    if (date < todayISO()) { passes.push(planJourNom(p, d)); continue; }
+    const avant = JSON.stringify(j.creneaux); prefillJournal(j, p, { auto });
+    snap.js.push({ id: j.id, d, avant, apres: JSON.stringify(j.creneaux) }); faits.push(planJourNom(p, d)); await saveNow('journaux', j);
+  }
+  const cah = (l) => (l.length > 1 ? 'Cahiers de ' : 'Cahier de ') + enListe(l);
+  const t = [texte, faits.length ? `${cah(faits)} mis à jour.` : '', passes.length ? `${cah(passes)} : jour passé, non modifié.` : ''].filter(Boolean).join(' ');
+  if (t) planInfo(t, snap);
+}
+/* petit bandeau en bas de l'écran, avec « Annuler » */
+function planInfoFin() { clearTimeout(planInfo.tm); const el = $('#plan-info'); if (el) el.remove(); }
+function planInfo(texte, snap) {
+  planInfoFin(); const el = document.createElement('div'); el.id = 'plan-info'; el.setAttribute('role', 'status');
+  el.innerHTML = `<span>${esc(texte)}</span>${snap ? '<button type="button" class="btn small" data-pi="undo">Annuler</button>' : ''}<button type="button" class="icon-btn" data-pi="x" aria-label="Fermer">${I.x}</button>`;
+  el.onclick = async (e) => { const b = e.target.closest('[data-pi]'); if (!b) return; planInfoFin(); if (b.dataset.pi === 'undo') await planDefaire(snap); };
+  document.body.appendChild(el); planInfo.tm = setTimeout(planInfoFin, 15000);
+}
+window.addEventListener('hashchange', planInfoFin);
+async function planDefaire(snap) {
+  const p = S.plannings.find((x) => x.id === snap.pid); if (!p) return;
+  p.cells = clone(snap.cells); p.tranches = clone(snap.tranches); await saveNow('plannings', p); let gardes = 0;
+  for (const x of snap.js || []) {
+    const j = S.journaux.find((y) => y.id === x.id); if (!j) continue;
+    if (JSON.stringify(j.creneaux) !== x.apres) { gardes++; continue; } /* modifié depuis : on n'écrase rien */
+    j.creneaux = JSON.parse(x.avant); await saveNow('journaux', j);
+  }
+  if (S.ctx.planning === p) renderPlanEditor(p);
+  toast(gardes ? 'Planification remise comme avant. Un cahier modifié entre-temps a été laissé tel quel.' : 'Annulé : tout est comme avant.');
+}
+const planDeja = (p, en, tid, d) => (p.cells[pKey(tid, d)] || []).some((x) => x !== en && x.atelierId === en.atelierId && x.niveau === en.niveau);
+const planTitre = (en) => (findAtelier(en.atelierId) || {}).titre || 'Atelier';
+/* vers = [{ tid, d }] ; déplacer : une seule case */
+async function planPlacer(p, enId, de, vers, deplacer) {
+  const k0 = pKey(de.tid, de.d); const en = (p.cells[k0] || []).find((x) => x.id === enId); if (!en) return;
+  const ok = vers.filter((v) => !(v.tid === de.tid && v.d === de.d) && !planDeja(p, en, v.tid, v.d));
+  if (!ok.length) { if (vers.some((v) => v.tid !== de.tid || v.d !== de.d)) toast(`« ${planTitre(en)} » est déjà prévu à cet endroit pour ce niveau.`); return; }
+  const snap = planAvant(p); const forces = []; const js = enListe([...new Set(ok.map((v) => planJourNom(p, v.d)))]);
+  if (deplacer) { p.cells[k0] = p.cells[k0].filter((x) => x !== en); planCell(p, ok[0].tid, ok[0].d).push(en); forces.push(en.id); }
+  else for (const v of ok) { const n = { ...clone(en), id: uid() }; planCell(p, v.tid, v.d).push(n); forces.push(n.id); }
+  const t = deplacer ? p.tranches.find((x) => x.id === ok[0].tid) : null;
+  await planApres(p, snap, { aids: [en.atelierId], jours: [...(deplacer ? [de.d] : []), ...ok.map((v) => v.d)], forces, texte: deplacer ? `« ${planTitre(en)} » déplacé : ${js}${t && t.debut ? ' à ' + t.debut : ''}.` : `« ${planTitre(en)} » copié : ${js}.` });
+}
+function planCopierDialog(p, enId, tid, d) {
+  const en = (p.cells[pKey(tid, d)] || []).find((x) => x.id === enId); if (!en) return;
+  let mode = 'copier'; const sel = new Set();
+  dlg.className = ''; dlg.style.width = 'min(640px, calc(100vw - 24px))';
+  const peindre = () => {
+    dlg.innerHTML = `<div class="dlg-head"><h2>Copier ou déplacer</h2><button class="icon-btn" data-act="close" aria-label="Fermer">${I.x}</button></div>
+    <div class="dlg-body stack"><p><b>${esc(planTitre(en))}</b>, ${esc(en.niveau === 'tous' ? 'tous les niveaux' : en.niveau)}, ${esc(planJourNom(p, d))}</p>
+      <div class="field" role="radiogroup" aria-label="Que faire"><label class="radio"><input type="radio" name="pc-mode" value="copier" ${mode === 'copier' ? 'checked' : ''}> Copier : l’atelier reste aussi à sa place</label><label class="radio"><input type="radio" name="pc-mode" value="deplacer" ${mode === 'deplacer' ? 'checked' : ''}> Déplacer : l’atelier change de case</label></div>
+      <p class="muted">${mode === 'copier' ? 'Touchez une ou plusieurs cases.' : 'Touchez la nouvelle case.'}</p>
+      <table class="pc-cibles"><thead><tr><th></th>${p.jours.map((x) => `<th>${esc(cap(planJourNom(p, x)).slice(0, 3))}. ${parseISO(planDayISO(p, x)).getDate()}</th>`).join('')}</tr></thead><tbody>
+      ${p.tranches.map((t) => `<tr><th>${esc(t.debut || t.libelle || 'Tranche')}</th>${p.jours.map((x) => { const k = pKey(t.id, x); const ici = t.id === tid && x === d; const deja = !ici && planDeja(p, en, t.id, x); return `<td><button type="button" data-cible="${esc(k)}" aria-pressed="${sel.has(k)}" aria-label="${esc(cap(planJourNom(p, x)))} ${esc(t.debut || t.libelle || '')}" ${ici || deja ? 'disabled' : ''}>${ici ? 'ici' : deja ? 'déjà' : sel.has(k) ? '✓' : ''}</button></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="dlg-foot"><span class="spacer"></span><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="pc-ok" ${sel.size ? '' : 'disabled'}>${mode === 'copier' ? 'Copier' : 'Déplacer'}</button></div>`;
+  };
+  peindre(); dlg.showModal(); S.onDlgClose = null; dlg.oninput = dlg.onkeydown = null;
+  dlg.onchange = (e) => { if (e.target.name === 'pc-mode') { mode = e.target.value; if (mode === 'deplacer' && sel.size > 1) sel.clear(); peindre(); } };
+  dlg.onclick = async (e) => {
+    const c = e.target.closest('[data-cible]');
+    if (c) { const k = c.dataset.cible; if (sel.has(k)) sel.delete(k); else { if (mode === 'deplacer') sel.clear(); sel.add(k); } peindre(); const f = $$('[data-cible]', dlg).find((x) => x.dataset.cible === k); if (f) f.focus(); return; }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'close') { dlg.close(); return; }
+    if (b.dataset.act !== 'pc-ok' || !sel.size) return;
+    const vers = p.tranches.flatMap((t) => p.jours.filter((x) => sel.has(pKey(t.id, x))).map((x) => ({ tid: t.id, d: x }))); dlg.close();
+    await planPlacer(p, enId, { tid, d }, vers, mode === 'deplacer');
+  };
+}
+/* glisser par la poignée : souris, doigt ou stylet. Un simple appui ouvre « Copier ou déplacer ». */
+function planGlisser(p, h, e0) {
+  e0.preventDefault(); const chip = h.closest('.pchip'); const td0 = h.closest('td.pc'); const ed = $('#pl-editor'); const wrap = $('.cj-wrap', ed);
+  const de = { tid: td0.closest('tr').dataset.tid, d: +td0.dataset.d }; const enId = chip.dataset.en; const r = chip.getBoundingClientRect();
+  let bouge = false, ombre = null, cible = null, x = e0.clientX, y = e0.clientY, raf = 0, clos = false; S.ui.plBusy = true;
+  const viser = () => {
+    const el = document.elementFromPoint(x, y); const td = el && el.closest('#pl-editor td.pc'); const n = td && td !== td0 ? td : null;
+    if (n !== cible) { if (cible) cible.classList.remove('pc-cible'); cible = n; if (cible) cible.classList.add('pc-cible'); }
+  };
+  const boucle = () => {
+    if (clos) return; const M = 70; const w = wrap.getBoundingClientRect();
+    if (y < M) window.scrollBy(0, -12); else if (y > innerHeight - M) window.scrollBy(0, 12);
+    if (x < w.left + 40) wrap.scrollLeft -= 12; else if (x > Math.min(w.right, innerWidth) - 40) wrap.scrollLeft += 12;
+    viser(); raf = requestAnimationFrame(boucle);
+  };
+  const move = (e) => {
+    if (e.pointerId !== e0.pointerId) return; x = e.clientX; y = e.clientY;
+    if (!bouge) {
+      if (Math.hypot(x - e0.clientX, y - e0.clientY) < 6) return;
+      bouge = true; ombre = chip.cloneNode(true); ombre.classList.add('pchip-ombre'); ombre.removeAttribute('data-en'); ombre.style.width = r.width + 'px'; document.body.appendChild(ombre); chip.classList.add('pchip-part'); raf = requestAnimationFrame(boucle);
+    }
+    ombre.style.transform = `translate(${r.left + x - e0.clientX}px,${r.top + y - e0.clientY}px)`; viser();
+  };
+  const fin = (ok) => {
+    if (clos) return; clos = true; cancelAnimationFrame(raf); S.ui.plBusy = false; for (const [n, f] of ev) window.removeEventListener(n, f);
+    if (ombre) ombre.remove(); chip.classList.remove('pchip-part'); if (cible) cible.classList.remove('pc-cible');
+    if (bouge) { planGlisser.vient = true; setTimeout(() => { planGlisser.vient = false; }, 60); } /* le clic qui suit un glissement ne compte pas */
+    if (ok && bouge && cible) planPlacer(p, enId, de, [{ tid: cible.closest('tr').dataset.tid, d: +cible.dataset.d }], true);
+  };
+  const ev = [['pointermove', move], ['pointerup', (e) => { if (e.pointerId === e0.pointerId) { if (bouge) { x = e.clientX; y = e.clientY; viser(); } fin(true); } }], ['pointercancel', () => fin(false)], ['blur', () => fin(false)], ['hashchange', () => fin(false)], ['keydown', (e) => { if (e.key === 'Escape') fin(false); }]];
+  for (const [n, f] of ev) window.addEventListener(n, f);
 }
 
 /* =====================================================================
@@ -3240,12 +3362,14 @@ function planFor(date) {
   const p = planOfWeek(mondayOf(date)); const d = parseISO(date).getDay();
   return p && (p.jours || []).includes(d) ? p : null;
 }
-function prefillJournal(j, p, { dry = false } = {}) {
+/* auto = { aids, forces, encAvant } : mise à jour automatique, limitée aux ateliers qui viennent de changer (aids).
+   Elle respecte ce qui a été retiré (cell.retires) ou réglé (encadrement) à la main dans le cahier. */
+function prefillJournal(j, p, { dry = false, auto = null } = {}) {
   const J = dry ? JSON.parse(JSON.stringify(j)) : j;
   const d = parseISO(J.date).getDay(); const codes = activeLevels().map((l) => l.code);
   const want = new Set(); let add = 0, rm = 0, enc = 0;
   for (const t of p.tranches) {
-    const entries = (p.cells[pKey(t.id, d)] || []).filter((en) => findAtelier(en.atelierId)); if (!entries.length) continue;
+    const entries = (p.cells[pKey(t.id, d)] || []).filter((en) => findAtelier(en.atelierId) && (!auto || auto.aids.has(en.atelierId))); if (!entries.length) continue;
     let c = J.creneaux.find((x) => t.debut && x.debut === t.debut) || J.creneaux.find((x) => t.libelle && norm(x.moment).trim() === norm(t.libelle).trim());
     if (!c) {
       c = creneau(t.debut, t.fin, t.libelle, false);
@@ -3256,18 +3380,21 @@ function prefillJournal(j, p, { dry = false } = {}) {
       const keys = c.commun ? ['commun'] : en.niveau === 'tous' ? codes : [en.niveau];
       for (const k of keys) {
         const cell = cellOf(c, k); cell.enc = cell.enc || {}; cell.dePlan = cell.dePlan || [];
-        want.add(c.id + '|' + k + '|' + en.atelierId);
-        if (!cell.ateliers.includes(en.atelierId)) { cell.ateliers.push(en.atelierId); add++; if (!cell.dePlan.includes(en.atelierId)) cell.dePlan.push(en.atelierId); }
-        const e = en.encadrement || '';
-        if (e && cell.enc[en.atelierId] !== e) { cell.enc[en.atelierId] = e; enc++; }
+        const aid = en.atelierId; want.add(c.id + '|' + k + '|' + aid); const la = cell.ateliers.includes(aid);
+        if (auto && !la && (cell.retires || []).includes(aid) && !auto.forces.has(en.id)) continue;
+        if (!la) { cell.ateliers.push(aid); add++; if (!cell.dePlan.includes(aid)) cell.dePlan.push(aid); if (cell.retires) cell.retires = cell.retires.filter((x) => x !== aid); }
+        const e = en.encadrement || ''; const vu = cell.enc[aid] || ''; const su = (cell.encPlan || {})[aid];
+        if (auto && la && vu !== (su !== undefined ? su : auto.encAvant || '')) continue; /* réglé à la main dans le cahier */
+        if (e && vu !== e) { cell.enc[aid] = e; enc++; } else if (auto && !e && vu) { delete cell.enc[aid]; enc++; }
+        if (e || (auto && su !== undefined)) (cell.encPlan = cell.encPlan || {})[aid] = e;
       }
     }
   }
   for (const c of J.creneaux) for (const [k, cell] of Object.entries(c.cells || {})) for (const aid of [...(cell.dePlan || [])]) {
-    if (want.has(c.id + '|' + k + '|' + aid)) continue;
+    if (want.has(c.id + '|' + k + '|' + aid) || (auto && !auto.aids.has(aid))) continue;
     cell.dePlan = cell.dePlan.filter((x) => x !== aid);
     if (cell.ateliers.includes(aid)) { cell.ateliers = cell.ateliers.filter((x) => x !== aid); rm++; }
-    if (cell.enc) delete cell.enc[aid];
+    if (cell.enc) delete cell.enc[aid]; if (cell.encPlan) delete cell.encPlan[aid];
   }
   return { add, rm, enc, n: add + rm + enc };
 }
@@ -4581,7 +4708,7 @@ function renderSeqEditor(q) {
     <div class="se-body">
       <input class="se-title" data-ef="titre" value="${esc(s.titre)}" aria-label="Titre de la séance ${i + 1}" placeholder="Titre de la séance">
       <textarea data-ef="commentaire" rows="2" placeholder="Commentaire : déroulement, consignes, différenciation, bilan…" aria-label="Commentaire de la séance">${esc(s.commentaire || '')}</textarea>
-      <div class="se-ateliers"><span class="muted small">Ateliers :</span>${planEntriesSorted(s.ateliers || []).map(planChip).join('')}<button class="add-link" data-act="se-add">+ atelier</button></div>
+      <div class="se-ateliers"><span class="muted small">Ateliers :</span>${planEntriesSorted(s.ateliers || []).map((en) => planChip(en)).join('')}<button class="add-link" data-act="se-add">+ atelier</button></div>
     </div>
     <div class="row-tools">
       <button class="icon-btn" data-act="se-up" title="Monter" aria-label="Monter la séance">${I.up}</button>

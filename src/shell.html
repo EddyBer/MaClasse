@@ -374,6 +374,26 @@ p.jr-plan.ok{display:block;background:transparent;border:0;padding:0;color:var(-
 #print-root .pl-print svg{width:100%;max-height:150mm}
 .pl-print{margin-top:6pt;text-align:center}.g-new input{flex:1;min-width:0}
 .pchip-enc{order:5;flex-basis:100%;text-align:left;padding-left:34px!important;margin-top:-3px;border:0;background:transparent;font:inherit;font-size:11px;color:var(--ink-2);padding:2px 4px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.pchip.outils{display:grid;grid-template-columns:auto minmax(0,1fr) 34px 32px;gap:0 4px}
+.pchip.outils>.gm{grid-area:1/1}
+.pchip.outils>.chip-open{grid-area:1/2/2/4}
+.pchip.outils>.chip-x{grid-area:1/4;justify-self:end}
+.pchip.outils>.pchip-enc{grid-area:2/1/3/3;margin:0;padding:4px 6px!important;min-width:0;white-space:normal}
+.pchip.outils>.pchip-t{grid-row:2}
+.pchip-t{order:6;flex:none;width:34px;height:32px;display:grid;place-items:center;border:0;background:transparent;color:var(--ink-2);border-radius:8px;cursor:pointer;padding:0}
+.pchip-t:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.pchip-drag{cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.pchip-part{opacity:.35}
+.pchip-ombre{position:fixed;left:0;top:0;z-index:60;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:grabbing}
+.cj td.pc.pc-cible{outline:3px solid var(--ink);outline-offset:-3px;background:color-mix(in srgb,#B7DFC6 45%,var(--field))}
+.pl-auto{margin:0 0 12px}
+.pc-cibles{border-collapse:separate;border-spacing:6px;width:100%;table-layout:fixed}
+.pc-cibles th{font-size:13px;text-align:center}
+.pc-cibles button{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--sheet);color:var(--ink);font:inherit;cursor:pointer}
+.pc-cibles button[aria-pressed=true]{background:#DDEFE2;color:#2B2B2B;border-color:#2F3A55;font-weight:700}
+.pc-cibles button:disabled{opacity:.55;cursor:default;font-size:12px}
+#plan-info{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:50;display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;background:var(--sheet);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.2);padding:10px 12px 10px 16px;font-size:14px}
+@media print{#plan-info{display:none}}
 .pchip-enc:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .pchip-enc[data-k=atsem]{color:#B5695A;font-weight:600}.pchip-enc[data-k=enseignante]{color:#4F6AA3;font-weight:600}.pchip-enc[data-k=autonomie]{color:#4E8A66;font-weight:600}
 [data-theme=dark] .pchip-enc[data-k=atsem]{color:#F0A898}[data-theme=dark] .pchip-enc[data-k=enseignante]{color:#A9C0F0}[data-theme=dark] .pchip-enc[data-k=autonomie]{color:#9FD8B4}

@@ -68,6 +68,11 @@ Variable `CHROME` : chemin d'un Chromium déjà installé (sinon `python -m play
 - Corbeille (`corbeilleMettre/Restaurer/Effacer/Purger`, 30 jours) : toute suppression d'un élément entier y passe AVANT
   `DB.del`, sans `dropFile` (le fichier reste, rangé dans « Corbeille »). `refs` garde les liens retirés. Dans l'index
   synchronisé, elle est dans `idx.corbeille` et non `idx.items` (`idxDe`, `idxTous`), pour les appareils pas encore à jour.
+- Planification : tout changement passe par `planAvant(p)` puis `planApres(p, snap, …)` (enregistre, met à jour les cahiers,
+  « Annuler »). Glisser : `planGlisser` (poignée `.pchip-drag` seulement, pour laisser défiler au doigt) ; `planPlacer`,
+  `planCopierDialog`. Cahiers automatiques (`settings.planAuto`, `prefillJournal(…, { auto })`) : seulement les ateliers
+  touchés, les cahiers existants, d'aujourd'hui ou à venir ; jamais ce qui est fait à la main (`cell.retires`,
+  `cell.encPlan`). C'est un plus : bouton, bandeau et saisie à la main doivent rester (demande explicite).
 - Nouvelle année (`routes.annee`, fonctions `ps…`) : change SEULEMENT élèves, plan de classe et calendrier (demande explicite).
   Préparation dans `settings.passage`, appliquée à la rentrée par `psVerifier()` (après un échange réussi si OneDrive :
   `Sync.ok`) ; anciennes listes dans `settings.classes` ; plan archivé = `p.classe` (ses élèves : `plEleves(p)`) ; retour en
